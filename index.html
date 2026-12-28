@@ -2580,9 +2580,17 @@ function applyEditorUI(){
   } else {
     root.style.removeProperty('--editor-w');
   }
-  document.body.classList.toggle('editor-collapsed', !!state.ui.editorCollapsed);
+  // 手机端（≤820px）大纲/脑图用顶部标签切换，不套用“收起”状态
+  const canCollapse = window.innerWidth > 820;
+  document.body.classList.toggle('editor-collapsed', !!state.ui.editorCollapsed && canCollapse);
 }
 function setEditorCollapsed(v){
+  // 手机端点“收起大纲”＝直接切到脑图预览
+  if(window.innerWidth <= 820){
+    if(v) setMobileView('map');
+    else setMobileView('outline');
+    return;
+  }
   state.ui.editorCollapsed = !!v;
   applyEditorUI();
   saveSoon();
@@ -2628,6 +2636,7 @@ function bindEditorPane(){
     if(typeof state.ui.editorW === 'number' && isFinite(state.ui.editorW)){
       document.documentElement.style.setProperty('--editor-w', clampEditorWidth(state.ui.editorW) + 'px');
     }
+    applyEditorUI();
   });
 }
 
