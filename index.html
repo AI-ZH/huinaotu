@@ -445,6 +445,43 @@ body.timeup .timer-chip, body.timeup .hud-time{color:#fff !important; background
 .syntax-pop b{color:var(--text); font-weight:600}
 .syntax-pop code{font-family:var(--mono); font-size:11.5px; background:var(--panel-2); border:1px solid var(--line); padding:1px 5px; border-radius:5px; color:var(--text)}
 
+/* 节点颜色选择器 */
+.color-pop{width:236px; padding:13px 13px 11px; z-index:240}
+.cp-title{font-size:12px; font-weight:600; color:var(--text-2); margin:0 2px 10px}
+.cp-grid{display:grid; grid-template-columns:repeat(6, 1fr); gap:8px}
+.cp-sw{
+  position:relative; width:100%; aspect-ratio:1/1; padding:0; border:2px solid transparent; border-radius:9px;
+  cursor:pointer; box-shadow:inset 0 0 0 1px rgba(0,0,0,.08); transition:transform .12s, box-shadow .12s;
+}
+.cp-sw:hover{transform:scale(1.08)}
+.cp-sw.on{box-shadow:0 0 0 2px var(--panel), 0 0 0 4px var(--text)}
+.cp-sw.on::after{
+  content:''; position:absolute; left:50%; top:46%; width:7px; height:12px;
+  border:solid #fff; border-width:0 2.4px 2.4px 0; transform:translate(-50%,-50%) rotate(42deg);
+  filter:drop-shadow(0 1px 2px rgba(0,0,0,.45));
+}
+.cp-sw[data-light="1"].on::after{border-color:#101521; filter:none}
+.cp-foot{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:11px; padding-top:10px; border-top:1px solid var(--line)}
+.cp-reset{
+  height:30px; padding:0 10px; border-radius:8px; border:1px solid var(--line); background:var(--panel-2);
+  color:var(--text-2); font-family:inherit; font-size:12px; font-weight:600; cursor:pointer;
+}
+.cp-reset:hover:not(:disabled){border-color:var(--accent); color:var(--accent)}
+.cp-reset:disabled{opacity:.4; cursor:default}
+.cp-custom{
+  display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 9px 0 4px;
+  border-radius:8px; border:1px solid var(--line); background:var(--panel-2);
+  font-size:12px; font-weight:600; color:var(--text-2); cursor:pointer; user-select:none;
+}
+.cp-custom:hover{border-color:var(--accent); color:var(--accent)}
+.cp-custom input{
+  width:22px; height:22px; border:none; padding:0; margin:0; background:none; cursor:pointer;
+  border-radius:6px; overflow:hidden; -webkit-appearance:none; appearance:none;
+}
+.cp-custom input::-webkit-color-swatch-wrapper{padding:0}
+.cp-custom input::-webkit-color-swatch{border:none; border-radius:5px}
+.cp-custom input::-moz-color-swatch{border:none; border-radius:5px}
+
 .toast{
   position:fixed; left:50%; bottom:86px; transform:translateX(-50%) translateY(8px); z-index:220;
   background:#1c2335; color:#fff; padding:9px 16px; border-radius:999px; font-size:13px;
@@ -518,9 +555,10 @@ body.drop-active .drop-mask{display:flex}
   }
   .node-bar.show{display:flex}
   body.node-bar-open .toast{bottom:calc(184px + env(safe-area-inset-bottom, 0px))}
-  .node-bar button{flex:1 1 0; min-width:0; height:42px; padding:0 4px; font-size:13.5px; gap:5px; justify-content:center}
-  .node-bar button svg{width:16px; height:16px}
+  .node-bar button{flex:1 1 0; min-width:0; height:42px; padding:0 2px; font-size:13px; gap:4px; justify-content:center; white-space:nowrap}
+  .node-bar button svg{width:15px; height:15px}
   .node-bar .sep{margin:0; height:22px}
+  .color-pop{width:min(236px, calc(100vw - 24px)); padding:12px 12px 10px}
   .demo-hint{display:none !important}
   .demo-crumb{top:10px; left:10px; right:10px; max-width:none; font-size:12px; padding:8px 12px}
   .demo-bar{bottom:14px; gap:2px; padding:6px 8px}
@@ -535,6 +573,8 @@ body.drop-active .drop-mask{display:flex}
 }
 @media (max-width: 380px){
   .brand{display:none}
+  .node-bar button{font-size:12px; gap:3px}
+  .node-bar button svg{width:14px; height:14px}
 }
 </style>
 </head>
@@ -655,6 +695,9 @@ body.drop-active .drop-mask{display:flex}
       <button type="button" data-act="rename" title="编辑节点文字">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10a2.4 2.4 0 0 0-3.4-3.4L4.6 16.6z"/><path d="m13.5 8 2.5 2.5"/></svg>编辑
       </button>
+      <button type="button" data-act="color" title="自定义这个框的颜色">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2c3.4 4 5.8 6.9 5.8 10.1a5.8 5.8 0 0 1-11.6 0c0-3.2 2.4-6.1 5.8-10.1z"/><path d="M9.3 14.2a2.9 2.9 0 0 0 2.7 2.3"/></svg>颜色
+      </button>
       <span class="sep"></span>
       <button type="button" data-act="delete" class="danger" title="删除该分支及其所有子分支">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4.8h6V7"/><path d="M6.5 7l.9 12.2h9.2L18 7"/><path d="M10 11v5M14 11v5"/></svg><span class="lbl">删除</span>
@@ -675,7 +718,7 @@ body.drop-active .drop-mask{display:flex}
       </button>
     </div>
 
-    <div class="stage-hint">点选节点可加 / 删分支 · 双击编辑 · 点击圆点折叠</div>
+    <div class="stage-hint">点选节点可改颜色 / 加删分支 · 双击编辑 · 点击圆点折叠</div>
 
     <!-- 演示模式浮层 -->
     <div class="demo-crumb" id="demoCrumb"></div>
@@ -940,12 +983,35 @@ function luminance(hex){
   return (0.299*r + 0.587*g + 0.114*b) / 255;
 }
 
+/* 节点自定义颜色：仅接受 #rrggbb，过滤坏数据 */
+const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
+const NODE_COLORS = [
+  '#4f46e5', '#2563eb', '#0891b2', '#0d9488', '#059669', '#65a30d',
+  '#d97706', '#ea580c', '#dc2626', '#db2777', '#7c3aed', '#475569'
+];
+function isHexColor(c){
+  return typeof c === 'string' && HEX_COLOR_RE.test(c);
+}
+function sanitizeColors(obj){
+  const out = {};
+  if(!obj || typeof obj !== 'object' || Array.isArray(obj)) return out;
+  Object.keys(obj).forEach(function(k){
+    const v = obj[k];
+    if(typeof k === 'string' && k && isHexColor(v)) out[k] = v.toLowerCase();
+  });
+  return out;
+}
+function customColorOf(n){
+  const c = state.colors && n ? state.colors[n.id] : null;
+  return isHexColor(c) ? c : null;
+}
+
 /* ============================================================
    状态
    ============================================================ */
 const state = {
   docs: [], docId: null, title: '', outline: '', layout: 'right',
-  collapsed: new Set(), theme: 'light', selected: null, mview: 'outline',
+  collapsed: new Set(), colors: {}, theme: 'light', selected: null, mview: 'outline',
   titleLine: -1, titlePrefix: '',
   ui: { editorW: null, editorCollapsed: false }
 };
@@ -1182,13 +1248,22 @@ function badgeMarkup(n, col, T){
 
 function nodeMarkup(n, T){
   let fill, stroke = 'none', strokeW = 0, textCol, accentCol;
+  const custom = customColorOf(n);
   if(n.depth === 0){
-    fill = 'url(#mmRoot)'; textCol = '#ffffff'; accentCol = T.colors[0];
+    if(custom){
+      fill = custom; accentCol = custom;
+      textCol = luminance(custom) > 0.6 ? '#101521' : '#ffffff';
+    } else {
+      fill = 'url(#mmRoot)'; textCol = '#ffffff'; accentCol = T.colors[0];
+    }
   } else {
-    const col = T.colors[n.branch % T.colors.length];
+    const col = custom || T.colors[n.branch % T.colors.length];
     accentCol = col;
-    if(n.depth === 1){
+    if(n.depth === 1 || custom){
       fill = col; textCol = luminance(col) > 0.62 ? '#101521' : '#ffffff';
+      if(custom && n.depth >= 2){
+        stroke = mixHex(col, T.dark ? '#ffffff' : '#000000', T.dark ? 0.14 : 0.18); strokeW = 1;
+      }
     } else {
       fill = mixHex(col, T.canvas, T.dark ? 0.82 : 0.90);
       stroke = mixHex(col, T.canvas, T.dark ? 0.45 : 0.52);
@@ -1218,7 +1293,7 @@ function sceneMarkup(scene){
   for(const n of scene.nodes){
     if(n.collapsed || !n.children.length) continue;
     for(const c of n.children){
-      const col = T.colors[c.branch % T.colors.length];
+      const col = customColorOf(c) || T.colors[c.branch % T.colors.length];
       let d;
       if(scene.layout === 'right'){
         const x1 = n.x + n.w, y1 = n.y + n.h / 2;
@@ -1344,6 +1419,7 @@ function persist(){
       doc.outline = state.outline;
       doc.layout = state.layout;
       doc.collapsed = Array.from(state.collapsed);
+      doc.colors = Object.assign({}, state.colors);
       doc.updatedAt = Date.now();
       doc.count = currentTree ? currentTree.count : 0;
     }
@@ -1365,6 +1441,10 @@ function loadStore(){
   try{ store = JSON.parse(localStorage.getItem(KEY) || 'null'); }catch(e){ store = null; }
   if(store && Array.isArray(store.docs) && store.docs.length){
     state.docs = store.docs.filter(d => d && typeof d === 'object' && typeof d.id === 'string');
+    state.docs.forEach(function(d){
+      d.colors = sanitizeColors(d.colors);
+      if(!Array.isArray(d.collapsed)) d.collapsed = [];
+    });
     state.theme = store.theme === 'dark' ? 'dark' : 'light';
     state.docId = state.docs.some(d => d.id === store.docId) ? store.docId : state.docs[0].id;
   }
@@ -1374,7 +1454,7 @@ function loadStore(){
   }
   if(!state.docs.length){
     const tpl = TEMPLATES[0];
-    state.docs = [{ id: uid(), title: '产品周会 · 本周议程', outline: tpl.text, layout: 'right', collapsed: [], updatedAt: Date.now(),
+    state.docs = [{ id: uid(), title: '产品周会 · 本周议程', outline: tpl.text, layout: 'right', collapsed: [], colors: {}, updatedAt: Date.now(),
                     count: tpl.text.split('\n').filter(function(l){ return l.trim(); }).length }];
     state.docId = state.docs[0].id;
     state.theme = 'light';
@@ -1402,6 +1482,7 @@ function openDoc(id, skipPersist){
   state.outline = typeof d.outline === 'string' ? d.outline : '';
   editor.value = state.outline;
   state.collapsed = new Set(Array.isArray(d.collapsed) ? d.collapsed : []);
+  state.colors = sanitizeColors(d.colors);
   state.layout = d.layout === 'down' ? 'down' : 'right';
   state.selected = null;
   state.title = d.title || '';
@@ -1415,7 +1496,7 @@ function openDoc(id, skipPersist){
 function createNewDoc(outline, layout){
   persist();
   const d = { id: uid(), title: '未命名脑图', outline: outline == null ? BLANK : outline,
-              layout: layout || state.layout || 'right', collapsed: [], updatedAt: Date.now(), count: 0 };
+              layout: layout || state.layout || 'right', collapsed: [], colors: {}, updatedAt: Date.now(), count: 0 };
   state.docs.push(d);
   openDoc(d.id, true);
   persist();
@@ -1426,7 +1507,7 @@ function deleteDoc(id){
   if(idx < 0) return;
   state.docs.splice(idx, 1);
   if(!state.docs.length){
-    const d = { id: uid(), title: '未命名脑图', outline: BLANK, layout: 'right', collapsed: [], updatedAt: Date.now(), count: 0 };
+    const d = { id: uid(), title: '未命名脑图', outline: BLANK, layout: 'right', collapsed: [], colors: {}, updatedAt: Date.now(), count: 0 };
     state.docs.push(d);
     state.docId = d.id;
     openDoc(d.id, true);
@@ -1451,13 +1532,17 @@ function timeAgo(ts){
    标题输入与大纲编辑
    ============================================================ */
 function snapNow(){
-  return { v: editor.value, s: editor.selectionStart, e: editor.selectionEnd };
+  return { v: editor.value, s: editor.selectionStart, e: editor.selectionEnd, c: Object.assign({}, state.colors || {}) };
+}
+function snapColorsSig(s){
+  return JSON.stringify((s && s.c) || {});
 }
 function recordUndo(force){
-  if(editor.value === lastRecorded.v) return;
+  const curSig = JSON.stringify(state.colors || {});
+  if(editor.value === lastRecorded.v && curSig === snapColorsSig(lastRecorded)) return;
   const now = Date.now();
   if(force || now - lastRecordTime > 700){
-    undoStack.push({ v: lastRecorded.v, s: lastRecorded.s, e: lastRecorded.e });
+    undoStack.push({ v: lastRecorded.v, s: lastRecorded.s, e: lastRecorded.e, c: Object.assign({}, lastRecorded.c || {}) });
     if(undoStack.length > 200) undoStack.shift();
     redoStack.length = 0;
     lastRecordTime = now;
@@ -1467,6 +1552,7 @@ function recordUndo(force){
 function applySnap(s){
   editor.value = s.v;
   try{ editor.setSelectionRange(s.s, s.e); }catch(e){}
+  state.colors = sanitizeColors(s.c);
   lastRecorded = snapNow();
   state.outline = editor.value;
   renderNow();
@@ -1828,6 +1914,9 @@ function deleteNodeById(id){
   Array.from(state.collapsed).forEach(function(cid){
     if(cid === id || cid.indexOf(id + '.') === 0) state.collapsed.delete(cid);
   });
+  Object.keys(state.colors || {}).forEach(function(cid){
+    if(cid === id || cid.indexOf(id + '.') === 0) delete state.colors[cid];
+  });
   if(parent){
     const idx = parent.children.indexOf(n);
     shiftCollapsedUnder(parent.id, idx + 1, -1);
@@ -1853,6 +1942,7 @@ function updateNodeBar(){
   clearPendingDel();
   const btnSib = bar.querySelector('[data-act="sibling"]');
   const btnDel = bar.querySelector('[data-act="delete"]');
+  const btnColor = bar.querySelector('[data-act="color"]');
   const lbl = btnDel ? btnDel.querySelector('.lbl') : null;
   if(btnDel) btnDel.classList.remove('confirm');
   if(lbl) lbl.textContent = '删除';
@@ -1867,6 +1957,7 @@ function updateNodeBar(){
   const isRoot = n.depth === 0;
   if(btnSib) btnSib.disabled = isRoot;
   if(btnDel) btnDel.disabled = isRoot;
+  if(btnColor) btnColor.style.color = customColorOf(n) || '';
   bar.classList.add('show');
   document.body.classList.add('node-bar-open');
   positionNodeBar();
@@ -1889,6 +1980,86 @@ function positionNodeBar(){
   if(top < 8) top = Math.max(8, Math.min(botY + 12, H - bh - 8));
   bar.style.left = Math.round(left) + 'px';
   bar.style.top = Math.round(top) + 'px';
+}
+
+/* ============================================================
+   节点自定义颜色：调色板 / 取色器
+   ============================================================ */
+function setNodeColor(id, color, opts){
+  opts = opts || {};
+  if(color && !isHexColor(color)) return;
+  if(color) color = color.toLowerCase();
+  const n = sceneRef ? sceneRef.byId.get(id) : null;
+  if(!n) return;
+  let changed = false;
+  if(color){
+    if(state.colors[id] !== color){ state.colors[id] = color; changed = true; }
+  } else if(Object.prototype.hasOwnProperty.call(state.colors, id)){
+    delete state.colors[id]; changed = true;
+  }
+  if(opts.record && JSON.stringify(state.colors || {}) !== snapColorsSig(lastRecorded)){
+    recordUndo(true);
+  }
+  if(changed){
+    renderNow();
+    saveSoon();
+  }
+  syncColorPop();
+  if(opts.record && opts.toast) toast(opts.toast);
+}
+function syncColorPop(){
+  if(!activePop || !activePop.el || !activePop.el.classList.contains('color-pop')) return;
+  const pop = activePop.el;
+  const n = (state.selected && sceneRef) ? sceneRef.byId.get(state.selected) : null;
+  const cur = n ? (customColorOf(n) || '') : '';
+  pop.querySelectorAll('.cp-sw').forEach(function(b){
+    b.classList.toggle('on', !!cur && b.dataset.color.toLowerCase() === cur.toLowerCase());
+  });
+  const reset = pop.querySelector('.cp-reset');
+  if(reset) reset.disabled = !cur;
+  const inp = pop.querySelector('#cpColorInput');
+  if(inp && cur) inp.value = cur;
+}
+function openColorPicker(anchor){
+  if(activePop && activePop.anchor === anchor){ closePopover(); return; }
+  const n = (state.selected && sceneRef) ? sceneRef.byId.get(state.selected) : null;
+  if(!n) return;
+  const cur = customColorOf(n) || '';
+  const el = document.createElement('div');
+  el.className = 'popover color-pop';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-label', '修改节点颜色');
+  el.innerHTML =
+    '<div class="cp-title">' + (n.depth === 0 ? '中心主题颜色' : '当前框的颜色') + '</div>' +
+    '<div class="cp-grid">' + NODE_COLORS.map(function(c){
+      return '<button type="button" class="cp-sw" data-color="' + c + '"' +
+        (luminance(c) > 0.62 ? ' data-light="1"' : '') +
+        ' style="background:' + c + '" title="' + c + '" aria-label="颜色 ' + c + '"></button>';
+    }).join('') + '</div>' +
+    '<div class="cp-foot">' +
+      '<button type="button" class="cp-reset">恢复默认</button>' +
+      '<label class="cp-custom" title="打开取色器自由选色"><input type="color" id="cpColorInput" value="' + (cur || '#4f46e5') + '" aria-label="自定义颜色"><span>自定义</span></label>' +
+    '</div>';
+  el.addEventListener('click', function(e){
+    const sw = e.target.closest('.cp-sw');
+    if(sw){
+      setNodeColor(state.selected, sw.dataset.color, { record: true });
+      return;
+    }
+    if(e.target.closest('.cp-reset')){
+      setNodeColor(state.selected, '', { record: true });
+    }
+  });
+  const colorInput = el.querySelector('#cpColorInput');
+  colorInput.addEventListener('input', function(){
+    setNodeColor(state.selected, colorInput.value, { record: false });
+  });
+  colorInput.addEventListener('change', function(){
+    setNodeColor(state.selected, colorInput.value, { record: true });
+    syncColorPop();
+  });
+  openPopover(anchor, el);
+  syncColorPop();
 }
 
 /* ============================================================
@@ -2491,6 +2662,28 @@ function downloadMD(){
   downloadBlob(new Blob([content], { type: 'text/markdown;charset=utf-8' }), safeName() + '.md');
   toast('已下载 Markdown 大纲');
 }
+function dateStamp(){
+  const d = new Date(), p = function(n){ return (n < 10 ? '0' : '') + n; };
+  return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes());
+}
+function exportBackupJSON(){
+  persist();
+  const payload = {
+    app: 'huinaotu', version: 2, exportedAt: new Date().toISOString(),
+    docs: state.docs.map(function(d){
+      return {
+        title: d.title || '未命名脑图', outline: d.outline || '',
+        layout: d.layout === 'down' ? 'down' : 'right',
+        collapsed: Array.isArray(d.collapsed) ? d.collapsed : [],
+        colors: sanitizeColors(d.colors),
+        updatedAt: d.updatedAt || Date.now(), count: d.count || 0
+      };
+    })
+  };
+  downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' }),
+    '会脑图-备份-' + dateStamp() + '.json');
+  toast('已导出备份（全部 ' + state.docs.length + ' 份脑图）');
+}
 function copyMD(){
   const text = state.outline;
   if(navigator.clipboard && navigator.clipboard.writeText){
@@ -2621,7 +2814,9 @@ function parseImportedJSON(text, filename){
     docs.push({
       title: (typeof o.title === 'string' && o.title.trim()) || base,
       outline: outline,
-      layout: o.layout === 'down' ? 'down' : 'right'
+      layout: o.layout === 'down' ? 'down' : 'right',
+      colors: sanitizeColors(o.colors),
+      collapsed: Array.isArray(o.collapsed) ? o.collapsed.filter(function(x){ return typeof x === 'string'; }) : []
     });
   }
   if(Array.isArray(data)) data.forEach(pushDoc);
@@ -2747,7 +2942,9 @@ async function importFile(file){
     const count = parseOutline(d.outline, d.title).count;
     totalNodes += count;
     const doc = { id: uid(), title: d.title || '导入的脑图', outline: d.outline,
-                  layout: d.layout === 'down' ? 'down' : 'right', collapsed: [], updatedAt: Date.now(), count: count };
+                  layout: d.layout === 'down' ? 'down' : 'right',
+                  collapsed: Array.isArray(d.collapsed) ? d.collapsed : [],
+                  colors: sanitizeColors(d.colors), updatedAt: Date.now(), count: count };
     state.docs.push(doc);
     lastDoc = doc;
   }
@@ -2798,6 +2995,7 @@ function openMoreMenu(anchor){
     '<button type="button" data-m="svg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="m8 10 4 4 4-4"/><path d="M5 20h14"/></svg>导出 SVG 矢量图</button>' +
     '<button type="button" data-m="copy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>复制 Markdown 大纲</button>' +
     '<button type="button" data-m="md"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h10l4 4v12H5z"/><path d="M9 13h6M9 16.5h6"/></svg>下载 .md 大纲</button>' +
+    '<button type="button" data-m="backup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="m8 10 4 4 4-4"/><path d="M5 20h14"/></svg>导出备份 .json（全部脑图）</button>' +
     (canInstall() ? '<div class="sep"></div><button type="button" data-m="install"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="m8 10 4 4 4-4"/><path d="M5 20h14"/></svg>安装到桌面（PWA）</button>' : '');
   el.addEventListener('click', function(e){
     const b = e.target.closest('button');
@@ -2817,6 +3015,7 @@ function openMoreMenu(anchor){
     else if(act === 'svg'){ closePopover(); exportSVG(); }
     else if(act === 'copy'){ closePopover(); copyMD(); }
     else if(act === 'md'){ closePopover(); downloadMD(); }
+    else if(act === 'backup'){ closePopover(); exportBackupJSON(); }
     else if(act === 'install'){ closePopover(); doInstall(); }
   });
   openPopover(anchor, el);
@@ -3084,7 +3283,8 @@ function bindEvents(){
       '<button type="button" data-act="svg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="m8 10 4 4 4-4"/><path d="M5 20h14"/></svg>导出 SVG 矢量图</button>' +
       '<div class="sep"></div>' +
       '<button type="button" data-act="copy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>复制 Markdown 大纲</button>' +
-      '<button type="button" data-act="md"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h10l4 4v12H5z"/><path d="M9 13h6M9 16.5h6"/></svg>下载 .md 大纲</button>';
+      '<button type="button" data-act="md"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h10l4 4v12H5z"/><path d="M9 13h6M9 16.5h6"/></svg>下载 .md 大纲</button>' +
+      '<button type="button" data-act="backup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="m8 10 4 4 4-4"/><path d="M5 20h14"/></svg>导出备份 .json（全部脑图）</button>';
     el.addEventListener('click', function(e){
       const b = e.target.closest('button[data-act]');
       if(!b) return;
@@ -3094,6 +3294,7 @@ function bindEvents(){
       else if(act === 'svg') exportSVG();
       else if(act === 'copy') copyMD();
       else if(act === 'md') downloadMD();
+      else if(act === 'backup') exportBackupJSON();
     });
     openPopover(this, el);
   });
@@ -3109,7 +3310,7 @@ function bindEvents(){
       '· <code>- 要点</code> 列表符号会自动识别<br>' +
       '· <code># 标题</code> 也可表示层级<br>' +
       '· 末行空条目 <code>- </code> 回车退回上一级<br>' +
-      '· 点选节点可加 / 删分支，双击直接编辑<br>' +
+      '· 点选节点可改颜色（支持取色器自定义）、加 / 删分支，双击直接编辑<br>' +
       '· 多个顶级标题时，顶栏标题自动作为中心主题';
     openPopover(this, el);
   });
@@ -3146,6 +3347,7 @@ function bindEvents(){
     if(act === 'child') beginAddNode(state.selected, 'child');
     else if(act === 'sibling') beginAddNode(state.selected, 'sibling');
     else if(act === 'rename') openNodeEditor(state.selected);
+    else if(act === 'color') openColorPicker(b);
     else if(act === 'delete') requestDelete(state.selected);
   });
 
@@ -3315,6 +3517,7 @@ function init(){
     state.outline = typeof d.outline === 'string' ? d.outline : TEMPLATES[0].text;
     editor.value = state.outline;
     state.collapsed = new Set(Array.isArray(d.collapsed) ? d.collapsed : []);
+    state.colors = sanitizeColors(d.colors);
     state.layout = d.layout === 'down' ? 'down' : 'right';
     state.title = d.title || '';
     titleInput.value = state.title;
@@ -3335,8 +3538,8 @@ function init(){
       try{ localStorage.setItem(KEY + '.hint', '1'); }catch(e){}
       if(currentTree && currentTree.count > 2){
         toast(window.innerWidth <= 820
-          ? '点选节点可加 / 删分支，双击直接编辑'
-          : '点选节点可加 / 删分支，双击直接编辑 · 按 P 进入演示');
+          ? '点选节点可改颜色、加 / 删分支，双击直接编辑'
+          : '点选节点可改颜色、加 / 删分支，双击直接编辑 · 按 P 进入演示');
       }
     }
   }, 900);
