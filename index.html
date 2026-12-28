@@ -449,10 +449,22 @@ body.timeup .timer-chip, body.timeup .hud-time{color:#fff !important; background
   position:fixed; left:50%; bottom:86px; transform:translateX(-50%) translateY(8px); z-index:220;
   background:#1c2335; color:#fff; padding:9px 16px; border-radius:999px; font-size:13px;
   box-shadow:0 10px 30px rgba(0,0,0,.3); opacity:0; pointer-events:none; transition:all .22s ease; white-space:nowrap;
+  display:flex; align-items:center; gap:12px; max-width:calc(100vw - 32px);
 }
+.toast > span{overflow:hidden; text-overflow:ellipsis}
+.toast.with-action{pointer-events:auto; padding-right:8px}
+.toast .toast-act{
+  flex:none; height:28px; padding:0 12px; border:none; border-radius:999px;
+  background:rgba(255,255,255,.18); color:inherit; font-family:inherit; font-size:12.5px; font-weight:700;
+  cursor:pointer; letter-spacing:.3px;
+}
+.toast .toast-act:hover{background:rgba(255,255,255,.3)}
 [data-theme="dark"] .toast{background:#e9edf6; color:#101521}
+[data-theme="dark"] .toast .toast-act{background:rgba(16,21,33,.12)}
 .toast.show{opacity:1; transform:translateX(-50%) translateY(0)}
 .m-more{display:none}
+body.canvas-panning .node-bar,
+body.canvas-panning .pane-restore{display:none !important}
 
 .node-editor{
   position:fixed; z-index:170; display:none; border:2px solid var(--accent); border-radius:10px;
@@ -488,14 +500,14 @@ body.timeup .timer-chip, body.timeup .hud-time{color:#fff !important; background
   .stage-tools{left:10px; bottom:10px}
   .node-bar{
     position:fixed; left:50%; top:auto !important; bottom:calc(118px + env(safe-area-inset-bottom, 0px));
-    transform:translateX(-50%); padding:5px; border-radius:16px; gap:1px;
-    max-width:calc(100vw - 24px); box-shadow:0 12px 34px rgba(0,0,0,.22);
+    transform:translateX(-50%); padding:5px; border-radius:16px; gap:2px;
+    width:calc(100vw - 24px); max-width:420px; box-shadow:0 12px 34px rgba(0,0,0,.22);
   }
   .node-bar.show{display:flex}
   body.node-bar-open .toast{bottom:calc(184px + env(safe-area-inset-bottom, 0px))}
-  .node-bar button{height:40px; padding:0 11px; font-size:13px; gap:4px}
+  .node-bar button{flex:1 1 0; min-width:0; height:42px; padding:0 4px; font-size:13.5px; gap:5px; justify-content:center}
   .node-bar button svg{width:16px; height:16px}
-  .node-bar .sep{margin:0 1px}
+  .node-bar .sep{margin:0; height:22px}
   .demo-hint{display:none !important}
   .demo-crumb{top:10px; left:10px; right:10px; max-width:none; font-size:12px; padding:8px 12px}
   .demo-bar{bottom:14px; gap:2px; padding:6px 8px}
@@ -623,8 +635,8 @@ body.timeup .timer-chip, body.timeup .hud-time{color:#fff !important; background
       <button type="button" data-act="sibling" title="在它后面新增一个同级分支">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M5 12h14M5 17h9"/><path d="M18.5 15v4M16.5 17h4"/></svg>同级
       </button>
-      <button type="button" data-act="rename" title="修改节点文字">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10a2.4 2.4 0 0 0-3.4-3.4L4.6 16.6z"/><path d="m13.5 8 2.5 2.5"/></svg>改名
+      <button type="button" data-act="rename" title="编辑节点文字">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10a2.4 2.4 0 0 0-3.4-3.4L4.6 16.6z"/><path d="m13.5 8 2.5 2.5"/></svg>编辑
       </button>
       <span class="sep"></span>
       <button type="button" data-act="delete" class="danger" title="删除该分支及其所有子分支">
@@ -646,7 +658,7 @@ body.timeup .timer-chip, body.timeup .hud-time{color:#fff !important; background
       </button>
     </div>
 
-    <div class="stage-hint">点选节点可加 / 删分支 · 双击改名 · 点击圆点折叠</div>
+    <div class="stage-hint">点选节点可加 / 删分支 · 双击编辑 · 点击圆点折叠</div>
 
     <!-- 演示模式浮层 -->
     <div class="demo-crumb" id="demoCrumb"></div>
@@ -1437,6 +1449,10 @@ function applySnap(s){
   lastRecorded = snapNow();
   state.outline = editor.value;
   renderNow();
+  if(state.selected && !(sceneRef && sceneRef.byId.has(state.selected))){
+    state.selected = null;
+    applySelection();
+  }
   saveSoon();
 }
 function undo(){
@@ -1802,7 +1818,8 @@ function deleteNodeById(id){
   state.selected = (parentId && currentTree && currentTree.map.has(parentId)) ? parentId : null;
   renderNow();
   saveSoon();
-  toast('已删除分支「' + (name.length > 10 ? name.slice(0, 10) + '…' : name) + '」');
+  const shortName = name.length > 10 ? name.slice(0, 10) + '…' : name;
+  toast('已删除「' + shortName + '」', { label: '撤销', fn: undo });
 }
 function clearPendingDel(){
   if(pendingDel.timer){ clearTimeout(pendingDel.timer); pendingDel.timer = 0; }
@@ -1867,6 +1884,8 @@ function toggleCollapse(id){
 function selectNode(id){
   state.selected = id;
   applySelection();
+  // 手机端操作条贴在底部，选中后若节点被操作条挡住，自动把它挪出来
+  if(!demo && window.innerWidth <= 820) ensureNodeVisible(id);
 }
 
 function openNodeEditor(id, opts){
@@ -1877,20 +1896,23 @@ function openNodeEditor(id, opts){
   editing = { id: id, node: n, isNew: isNew, placeholderLine: opts ? opts.placeholderLine : null };
   const rect = stage.getBoundingClientRect();
   const k = view.k;
+  const mobile = window.innerWidth <= 820;
   const sx = rect.left + view.tx + n.x * k;
   const sy = rect.top + view.ty + n.y * k;
-  const w = clamp(n.w * k + 24, 150, Math.min(420, window.innerWidth - 20));
-  const h = Math.max(34, n.h * k);
+  const maxW = Math.min(mobile ? 440 : 420, window.innerWidth - 24);
+  const w = Math.min(maxW, Math.max(170, n.w * k + 28, (isNew || mobile) ? 230 : 0));
+  const h = Math.max(36, n.h * k);
   const left = clamp(sx - 8, 8, Math.max(8, window.innerWidth - w - 8));
   let top = clamp(sy, 8, Math.max(8, window.innerHeight - h - 8));
   // 手机上把输入框抬到上半屏，避免被软键盘挡住
-  if(window.innerWidth <= 820) top = clamp(top, 104, Math.max(104, window.innerHeight * 0.30));
+  if(mobile) top = clamp(top, 104, Math.max(104, window.innerHeight * 0.30));
   nodeEditor.style.display = 'block';
   nodeEditor.style.left = left + 'px';
   nodeEditor.style.top = top + 'px';
   nodeEditor.style.width = w + 'px';
   nodeEditor.style.height = h + 'px';
-  nodeEditor.style.fontSize = clamp(14 * k, 13, 19) + 'px';
+  // 手机上字号不小于 16px，避免 iOS 聚焦输入框时自动放大页面
+  nodeEditor.style.fontSize = (mobile ? Math.max(16, clamp(14 * k, 13, 19)) : clamp(14 * k, 13, 19)) + 'px';
   nodeEditor.style.fontWeight = n.depth <= 1 ? '600' : '500';
   nodeEditor.value = isNew ? NEW_NODE_TEXT : n.text;
   nodeEditor.focus();
@@ -1977,6 +1999,7 @@ function onCanvasPointerMove(e){
     view.tx = mid.x - cx * nk;
     view.ty = mid.y - cy * nk;
     viewUserMoved = true;
+    document.body.classList.add('canvas-panning');
     applyView(false);
     updateZoomLabel();
     return;
@@ -1985,6 +2008,7 @@ function onCanvasPointerMove(e){
     const dx = e.clientX - dragState.sx, dy = e.clientY - dragState.sy;
     if(!dragState.moved && Math.hypot(dx, dy) > 5) dragState.moved = true;
     if(dragState.moved){
+      document.body.classList.add('canvas-panning');
       view.tx = dragState.tx + dx;
       view.ty = dragState.ty + dy;
       viewUserMoved = true;
@@ -1996,13 +2020,19 @@ function onCanvasPointerEnd(e){
   if(!pointers.has(e.pointerId)) return;
   pointers.delete(e.pointerId);
   if(pinchState){
-    if(pointers.size < 2) pinchState = null;
+    if(pointers.size < 2){
+      pinchState = null;
+      document.body.classList.remove('canvas-panning');
+    }
     return;
   }
   if(dragState && e.pointerId === dragState.pointerId){
     const ds = dragState;
     dragState = null;
+    document.body.classList.remove('canvas-panning');
     if(e.type === 'pointerup' && !ds.moved) handleCanvasTap(ds, e);
+  } else if(pointers.size === 0){
+    document.body.classList.remove('canvas-panning');
   }
 }
 function handleCanvasTap(ds, e){
@@ -2313,17 +2343,36 @@ function openOverlay(el){ closePopover(); el.classList.add('open'); }
 function closeModals(){ $$('.overlay.open').forEach(function(el){ el.classList.remove('open'); }); }
 
 let toastTimer = 0;
-function toast(msg){
+function toast(msg, action){
   let el = $('#toast');
   if(!el){
     el = document.createElement('div');
     el.id = 'toast'; el.className = 'toast';
     document.body.appendChild(el);
   }
-  el.textContent = msg;
+  el.textContent = '';
+  const span = document.createElement('span');
+  span.textContent = msg;
+  el.appendChild(span);
+  const hasAct = !!(action && typeof action.fn === 'function');
+  if(hasAct){
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'toast-act'; b.textContent = action.label || '撤销';
+    b.addEventListener('click', function(){
+      clearTimeout(toastTimer);
+      el.classList.remove('show', 'with-action');
+      const fn = action.fn;
+      action.fn = null;
+      if(fn) fn();
+    });
+    el.appendChild(b);
+  }
+  el.classList.toggle('with-action', hasAct);
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(function(){ el.classList.remove('show'); }, 2000);
+  toastTimer = setTimeout(function(){
+    el.classList.remove('show', 'with-action');
+  }, hasAct ? 5200 : 2000);
 }
 
 /* ============================================================
@@ -2738,7 +2787,7 @@ function bindEvents(){
       '· <code>- 要点</code> 列表符号会自动识别<br>' +
       '· <code># 标题</code> 也可表示层级<br>' +
       '· 末行空条目 <code>- </code> 回车退回上一级<br>' +
-      '· 双击节点可直接改名<br>' +
+      '· 点选节点可加 / 删分支，双击直接编辑<br>' +
       '· 多个顶级标题时，顶栏标题自动作为中心主题';
     openPopover(this, el);
   });
@@ -2962,7 +3011,11 @@ function init(){
   setTimeout(function(){
     if(!localStorage.getItem(KEY + '.hint')){
       try{ localStorage.setItem(KEY + '.hint', '1'); }catch(e){}
-      if(currentTree && currentTree.count > 2) toast('点击「演示」进入开会模式，方向键逐条讲解');
+      if(currentTree && currentTree.count > 2){
+        toast(window.innerWidth <= 820
+          ? '点选节点可加 / 删分支，双击直接编辑'
+          : '点选节点可加 / 删分支，双击直接编辑 · 按 P 进入演示');
+      }
     }
   }, 900);
 }
