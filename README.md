@@ -40,9 +40,3 @@ python3 -m http.server 8080
 ## License
 
 [MIT](./LICENSE)
-
-## 请作者喝杯咖啡
-
-<p>
-  <img src="https://img.shields.io/badge/GitHub-AI--ZH-181717?logo=github" alt="GitHub">
-</p>
