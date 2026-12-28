@@ -46,7 +46,7 @@ python3 -m http.server 8080
 如果这个小工具帮到了你，欢迎自愿随喜，金额随意。纯粹是心意，不提供任何付费权益，功能始终完全免费 🙏
 
 <p>
-  <img src="./sponsor.png" alt="微信赞赏码" width="260">
+  <img src="./sponsor.webp" alt="微信赞赏码" width="260">
 </p>
 
 > 微信扫一扫即可；不赞赏也完全不影响使用。
