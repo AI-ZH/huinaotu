@@ -222,6 +222,32 @@ textarea::-webkit-scrollbar-thumb{background:var(--line-2); border-radius:99px; 
   backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
 }
 
+/* 选中节点后的浮动操作条：加子分支 / 加同级 / 改名 / 删除 */
+.node-bar{
+  position:absolute; z-index:10; display:none; align-items:center; gap:2px; padding:4px;
+  background:var(--glass); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow);
+  backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+  white-space:nowrap;
+}
+.node-bar.show{display:flex}
+.node-bar button{
+  height:34px; padding:0 10px; border:none; background:transparent; border-radius:9px;
+  display:inline-flex; align-items:center; gap:5px; cursor:pointer;
+  font-family:inherit; font-size:12.5px; font-weight:600; color:var(--text-2);
+  transition:background .15s,color .15s;
+}
+.node-bar button:hover{background:var(--panel-2); color:var(--text)}
+.node-bar button:active{transform:scale(.97)}
+.node-bar button svg{width:15px; height:15px; flex:none}
+.node-bar button[data-act="child"]{color:var(--accent)}
+.node-bar button[data-act="child"]:hover{background:var(--accent-soft); color:var(--accent)}
+.node-bar button.danger{color:var(--danger)}
+.node-bar button.danger:hover{background:var(--danger-soft, rgba(239,68,68,.12)); color:var(--danger)}
+.node-bar button.danger.confirm{background:var(--danger); color:#fff}
+.node-bar button[disabled]{opacity:.32; cursor:default; pointer-events:none}
+.node-bar .sep{width:1px; height:18px; background:var(--line); margin:0 2px; flex:none}
+body.presenting .node-bar{display:none !important}
+
 /* ============================================================
    演示模式
    ============================================================ */
@@ -460,6 +486,16 @@ body.timeup .timer-chip, body.timeup .hud-time{color:#fff !important; background
   .editor-foot .keys{display:none}
   .stage-hint{display:none}
   .stage-tools{left:10px; bottom:10px}
+  .node-bar{
+    position:fixed; left:50%; top:auto !important; bottom:calc(118px + env(safe-area-inset-bottom, 0px));
+    transform:translateX(-50%); padding:5px; border-radius:16px; gap:1px;
+    max-width:calc(100vw - 24px); box-shadow:0 12px 34px rgba(0,0,0,.22);
+  }
+  .node-bar.show{display:flex}
+  body.node-bar-open .toast{bottom:calc(184px + env(safe-area-inset-bottom, 0px))}
+  .node-bar button{height:40px; padding:0 11px; font-size:13px; gap:4px}
+  .node-bar button svg{width:16px; height:16px}
+  .node-bar .sep{margin:0 1px}
   .demo-hint{display:none !important}
   .demo-crumb{top:10px; left:10px; right:10px; max-width:none; font-size:12px; padding:8px 12px}
   .demo-bar{bottom:14px; gap:2px; padding:6px 8px}
@@ -579,6 +615,23 @@ body.timeup .timer-chip, body.timeup .hud-time{color:#fff !important; background
     </button>
     <svg id="canvas" aria-label="脑图画布"><g id="vp"></g></svg>
 
+    <!-- 选中节点后的浮动操作条 -->
+    <div class="node-bar" id="nodeBar" role="toolbar" aria-label="分支操作">
+      <button type="button" data-act="child" title="在该节点下新增一个子分支">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>子分支
+      </button>
+      <button type="button" data-act="sibling" title="在它后面新增一个同级分支">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M5 12h14M5 17h9"/><path d="M18.5 15v4M16.5 17h4"/></svg>同级
+      </button>
+      <button type="button" data-act="rename" title="修改节点文字">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10a2.4 2.4 0 0 0-3.4-3.4L4.6 16.6z"/><path d="m13.5 8 2.5 2.5"/></svg>改名
+      </button>
+      <span class="sep"></span>
+      <button type="button" data-act="delete" class="danger" title="删除该分支及其所有子分支">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4.8h6V7"/><path d="M6.5 7l.9 12.2h9.2L18 7"/><path d="M10 11v5M14 11v5"/></svg><span class="lbl">删除</span>
+      </button>
+    </div>
+
     <div class="stage-tools">
       <button type="button" id="zoomOut" title="缩小">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/></svg>
@@ -593,7 +646,7 @@ body.timeup .timer-chip, body.timeup .hud-time{color:#fff !important; background
       </button>
     </div>
 
-    <div class="stage-hint">滚轮缩放 · 拖拽平移 · 双击节点改名 · 点击圆点折叠</div>
+    <div class="stage-hint">点选节点可加 / 删分支 · 双击改名 · 点击圆点折叠</div>
 
     <!-- 演示模式浮层 -->
     <div class="demo-crumb" id="demoCrumb"></div>
@@ -925,16 +978,18 @@ function parseOutline(text, title){
   for(let i = 0; i < lines.length; i++){
     const raw = lines[i];
     if(!raw.trim()) continue;
-    let indentW, prefix, body, headingLevel = 0;
+    let indentW, prefix, body, headingLevel = 0, rawIndent = '';
 
     const hm = raw.match(/^([ \t]*)(#{1,6})[ \t]+(.*)$/);
     if(hm){
+      rawIndent = hm[1];
       indentW = hm[1].replace(/\t/g, '    ').length;
       headingLevel = hm[2].length;
       body = hm[3].trim();
       prefix = raw.slice(0, raw.length - hm[3].length);
     } else {
       const im = raw.match(/^([ \t]*)(.*)$/);
+      rawIndent = im[1];
       indentW = im[1].replace(/\t/g, '    ').length;
       const rest = im[2];
       const bm = rest.match(/^([-*+•▪◦·–—]|\d{1,3}[.、)）]|[一二三四五六七八九十]+[、.])\s+(.*)$/);
@@ -954,7 +1009,7 @@ function parseOutline(text, title){
 
     while(stack.length && eff <= stack[stack.length - 1].eff) stack.pop();
     const depth = stack.length;
-    const node = { text: body, lineIdx: i, prefix: prefix, children: [], parent: null };
+    const node = { text: body, lineIdx: i, prefix: prefix, rawIndent: rawIndent, headingLevel: headingLevel, children: [], parent: null };
     if(depth === 0) roots.push(node);
     else { const p = stack[stack.length - 1].node; p.children.push(node); node.parent = p; }
     stack.push({ eff: eff, node: node });
@@ -1157,6 +1212,7 @@ function sceneMarkup(scene){
 function applyView(animate){
   vp.style.transition = animate ? 'transform .45s cubic-bezier(.22,.8,.25,1)' : 'none';
   vp.style.transform = 'translate(' + view.tx + 'px,' + view.ty + 'px) scale(' + view.k + ')';
+  positionNodeBar();
 }
 function updateZoomLabel(){
   if(zoomVal) zoomVal.textContent = Math.round(view.k * 100) + '%';
@@ -1221,6 +1277,7 @@ function applySelection(){
   $$('#vp .node').forEach(el => {
     el.classList.toggle('selected', el.dataset.id === state.selected);
   });
+  updateNodeBar();
 }
 
 let renderRaf = 0;
@@ -1559,6 +1616,244 @@ function onTitleBlur(){
 }
 
 /* ============================================================
+   脑图内：加 / 删分支（同步改写左侧大纲）
+   ============================================================ */
+const NEW_NODE_TEXT = '新分支';
+let pendingDel = { id: null, timer: 0 };
+
+function lastLineOfNode(n){
+  let m = n.lineIdx;
+  for(const c of n.children) m = Math.max(m, lastLineOfNode(c));
+  return m;
+}
+function childIndentFor(n, lines){
+  if(n.lineIdx < 0) return '';          // 虚拟根：新分支放到最外层
+  // 已有子节点时，沿用第一个子节点的缩进 / 列表符号风格
+  if(n.children.length){
+    const c = n.children[0];
+    if(c.headingLevel) return siblingPrefixFor(c, lines);
+    const raw = lines[c.lineIdx] != null ? lines[c.lineIdx] : '';
+    const m = raw.match(/^([ \t]*(?:[-*+•▪◦·–—]|\d{1,3}[.、)）]|[一二三四五六七八九十]+[、.])?[ \t]*)/);
+    if(m){
+      const pre = m[1];
+      return pre.replace(/^([ \t]*)(\d{1,3})([.、)）])([ \t]+)$/, function(_, a, num, b, sp){ return a + '1' + b + sp; });
+    }
+  }
+  return (n.rawIndent || '') + '  ';
+}
+function siblingPrefixFor(n, lines){
+  const raw = lines[n.lineIdx] != null ? lines[n.lineIdx] : '';
+  if(n.headingLevel){
+    return (n.rawIndent || '') + '#'.repeat(n.headingLevel) + ' ';
+  }
+  const m = raw.match(/^([ \t]*)([-*+•▪◦·–—]|\d{1,3}[.、)）]|[一二三四五六七八九十]+[、.])([ \t]+)/);
+  if(!m) return n.rawIndent || '';
+  let mk = m[2];
+  const nm = mk.match(/^(\d{1,3})([.、)）])$/);
+  if(nm) mk = (parseInt(nm[1], 10) + 1) + nm[2];
+  return m[1] + mk + m[3];
+}
+/* 结构变化后，修正折叠记录里路径 id 的兄弟序号 */
+function shiftCollapsedUnder(parentId, fromIdx, delta){
+  if(!delta) return;
+  const next = new Set();
+  const prefix = parentId + '.';
+  state.collapsed.forEach(function(id){
+    if(id.indexOf(prefix) === 0){
+      const m = id.slice(prefix.length).match(/^(\d+)(.*)$/);
+      if(m){
+        let i = parseInt(m[1], 10);
+        if(i >= fromIdx) i += delta;
+        if(i >= 0) next.add(prefix + i + m[2]);
+        return;
+      }
+    }
+    next.add(id);
+  });
+  state.collapsed = next;
+}
+function ensureNodeVisible(id){
+  const n = sceneRef && sceneRef.byId.get(id);
+  if(!n || !stage) return;
+  const W = stage.clientWidth, H = stage.clientHeight;
+  if(W < 10 || H < 10) return;
+  const padX = 24, padTop = 24;
+  const padBottom = window.innerWidth <= 820 ? 200 : 88;
+  const sx1 = view.tx + n.x * view.k, sx2 = view.tx + (n.x + n.w) * view.k;
+  const sy1 = view.ty + n.y * view.k, sy2 = view.ty + (n.y + n.h) * view.k;
+  let dx = 0, dy = 0;
+  if(sx1 < padX) dx = padX - sx1;
+  else if(sx2 > W - padX) dx = (W - padX) - sx2;
+  if(sy1 < padTop) dy = padTop - sy1;
+  else if(sy2 > H - padBottom) dy = (H - padBottom) - sy2;
+  if(dx || dy){
+    view.tx += dx; view.ty += dy;
+    viewUserMoved = true;
+    applyView(false);
+  }
+}
+/* 新增一个子分支（mode='child'）或同级分支（mode='sibling'），并立即进入改名输入 */
+function beginAddNode(id, mode){
+  const n = sceneRef && sceneRef.byId.get(id);
+  if(!n) return;
+  if(mode === 'sibling' && (n.depth === 0 || !n.parent)) return;
+  if(editing) commitNodeEditor();
+  const lines = state.outline.split('\n');
+  let insertAt, linePrefix, newId;
+
+  if(mode === 'child'){
+    if(n.lineIdx < 0){
+      insertAt = lines.length;
+      if(lines.length && lines[lines.length - 1].trim() === '') insertAt = lines.length - 1;
+      linePrefix = '';
+    } else {
+      insertAt = lastLineOfNode(n) + 1;
+      linePrefix = childIndentFor(n, lines);
+    }
+    if(state.collapsed.has(n.id)) state.collapsed.delete(n.id);
+    newId = n.id + '.' + n.children.length;
+  } else {
+    const p = n.parent;
+    const idx = p.children.indexOf(n);
+    insertAt = lastLineOfNode(n) + 1;
+    linePrefix = siblingPrefixFor(n, lines);
+    newId = p.id + '.' + (idx + 1);
+    // 数字编号列表：后面的兄弟序号顺延一位
+    if(/^[ \t]*\d{1,3}[.、)）][ \t]+$/.test(linePrefix)){
+      for(let j = idx + 1; j < p.children.length; j++){
+        const sib = p.children[j];
+        const raw = lines[sib.lineIdx];
+        if(raw == null) continue;
+        const mm = raw.match(/^([ \t]*)(\d{1,3})([.、)）])([ \t]+)(.*)$/);
+        if(mm) lines[sib.lineIdx] = mm[1] + (parseInt(mm[2], 10) + 1) + mm[3] + mm[4] + mm[5];
+      }
+    }
+    shiftCollapsedUnder(p.id, idx + 1, +1);
+  }
+  const newLine = linePrefix + NEW_NODE_TEXT;
+  lines.splice(insertAt, 0, newLine);
+  editor.value = lines.join('\n');
+  state.outline = editor.value;
+  state.selected = newId;
+  renderNow();
+  ensureNodeVisible(newId);
+  saveSoon();
+  openNodeEditor(newId, { isNew: true, placeholderLine: newLine });
+}
+/* 取消新建：仅当该行仍是占位内容时移除 */
+function discardNewPlaceholder(ed){
+  if(!ed || !ed.isNew || !ed.node) return;
+  const idx = ed.node.lineIdx;
+  const lines = state.outline.split('\n');
+  if(idx < 0 || lines[idx] !== ed.placeholderLine) return;
+  const parent = ed.node.parent;
+  const parentId = parent ? parent.id : null;
+  const parentIdx = parent ? parent.children.indexOf(ed.node) : -1;
+  if(parent && parentIdx >= 0) shiftCollapsedUnder(parent.id, parentIdx + 1, -1);
+  lines.splice(idx, 1);
+  editor.value = lines.join('\n');
+  state.outline = editor.value;
+  lastRecorded = snapNow();   // 取消占位不额外产生撤销记录
+  state.selected = (parentId && currentTree && currentTree.map.has(parentId)) ? parentId : null;
+  renderNow();
+  saveSoon();
+}
+function requestDelete(id){
+  const n = sceneRef && sceneRef.byId.get(id);
+  if(!n || n.depth === 0 || n.lineIdx < 0) return;
+  const bar = $('#nodeBar');
+  if(!bar) return;
+  const btn = bar.querySelector('[data-act="delete"]');
+  const lbl = btn ? btn.querySelector('.lbl') : null;
+  if(pendingDel.id !== id){
+    clearPendingDel();
+    pendingDel.id = id;
+    if(btn) btn.classList.add('confirm');
+    if(lbl) lbl.textContent = n.children.length ? '确认删整支' : '确认删除';
+    pendingDel.timer = setTimeout(function(){
+      pendingDel.timer = 0; pendingDel.id = null;
+      if(btn) btn.classList.remove('confirm');
+      if(lbl) lbl.textContent = '删除';
+    }, 3000);
+    return;
+  }
+  clearPendingDel();
+  deleteNodeById(id);
+}
+function deleteNodeById(id){
+  const n = sceneRef && sceneRef.byId.get(id);
+  if(!n || n.depth === 0 || n.lineIdx < 0) return;
+  const lines = state.outline.split('\n');
+  const start = n.lineIdx, end = lastLineOfNode(n);
+  const parent = n.parent;
+  const parentId = parent ? parent.id : null;
+  const name = n.text;
+  Array.from(state.collapsed).forEach(function(cid){
+    if(cid === id || cid.indexOf(id + '.') === 0) state.collapsed.delete(cid);
+  });
+  if(parent){
+    const idx = parent.children.indexOf(n);
+    shiftCollapsedUnder(parent.id, idx + 1, -1);
+  }
+  lines.splice(start, end - start + 1);
+  editor.value = lines.join('\n');
+  state.outline = editor.value;
+  recordUndo(true);
+  state.selected = (parentId && currentTree && currentTree.map.has(parentId)) ? parentId : null;
+  renderNow();
+  saveSoon();
+  toast('已删除分支「' + (name.length > 10 ? name.slice(0, 10) + '…' : name) + '」');
+}
+function clearPendingDel(){
+  if(pendingDel.timer){ clearTimeout(pendingDel.timer); pendingDel.timer = 0; }
+  pendingDel.id = null;
+}
+/* 选中节点后的浮动操作条 */
+function updateNodeBar(){
+  const bar = $('#nodeBar');
+  if(!bar) return;
+  clearPendingDel();
+  const btnSib = bar.querySelector('[data-act="sibling"]');
+  const btnDel = bar.querySelector('[data-act="delete"]');
+  const lbl = btnDel ? btnDel.querySelector('.lbl') : null;
+  if(btnDel) btnDel.classList.remove('confirm');
+  if(lbl) lbl.textContent = '删除';
+
+  const n = (state.selected && sceneRef) ? sceneRef.byId.get(state.selected) : null;
+  const blocked = !n || demo || editing || document.body.classList.contains('presenting');
+  if(blocked){
+    bar.classList.remove('show');
+    document.body.classList.remove('node-bar-open');
+    return;
+  }
+  const isRoot = n.depth === 0;
+  if(btnSib) btnSib.disabled = isRoot;
+  if(btnDel) btnDel.disabled = isRoot;
+  bar.classList.add('show');
+  document.body.classList.add('node-bar-open');
+  positionNodeBar();
+}
+function positionNodeBar(){
+  const bar = $('#nodeBar');
+  if(!bar || !bar.classList.contains('show')) return;
+  if(window.innerWidth <= 820){ bar.style.left = ''; bar.style.top = ''; return; }  // 手机端贴底，由 CSS 决定位置
+  const n = (state.selected && sceneRef) ? sceneRef.byId.get(state.selected) : null;
+  if(!n || !stage) return;
+  const W = stage.clientWidth, H = stage.clientHeight;
+  const bw = bar.offsetWidth, bh = bar.offsetHeight;
+  if(!bw || !bh) return;
+  const sx = view.tx + (n.x + n.w / 2) * view.k;
+  const topY = view.ty + n.y * view.k;
+  const botY = view.ty + (n.y + n.h) * view.k;
+  const left = clamp(sx - bw / 2, 8, Math.max(8, W - bw - 8));
+  let top = botY + 12;
+  if(top + bh > H - 62) top = topY - bh - 12;
+  if(top < 8) top = Math.max(8, Math.min(botY + 12, H - bh - 8));
+  bar.style.left = Math.round(left) + 'px';
+  bar.style.top = Math.round(top) + 'px';
+}
+
+/* ============================================================
    节点折叠 / 选中 / 改名
    ============================================================ */
 function toggleCollapse(id){
@@ -1574,11 +1869,12 @@ function selectNode(id){
   applySelection();
 }
 
-function openNodeEditor(id){
+function openNodeEditor(id, opts){
   const n = sceneRef && sceneRef.byId.get(id);
   if(!n) return;
   closePopover();
-  editing = { id: id, node: n };
+  const isNew = !!(opts && opts.isNew);
+  editing = { id: id, node: n, isNew: isNew, placeholderLine: opts ? opts.placeholderLine : null };
   const rect = stage.getBoundingClientRect();
   const k = view.k;
   const sx = rect.left + view.tx + n.x * k;
@@ -1586,7 +1882,9 @@ function openNodeEditor(id){
   const w = clamp(n.w * k + 24, 150, Math.min(420, window.innerWidth - 20));
   const h = Math.max(34, n.h * k);
   const left = clamp(sx - 8, 8, Math.max(8, window.innerWidth - w - 8));
-  const top = clamp(sy, 8, Math.max(8, window.innerHeight - h - 8));
+  let top = clamp(sy, 8, Math.max(8, window.innerHeight - h - 8));
+  // 手机上把输入框抬到上半屏，避免被软键盘挡住
+  if(window.innerWidth <= 820) top = clamp(top, 104, Math.max(104, window.innerHeight * 0.30));
   nodeEditor.style.display = 'block';
   nodeEditor.style.left = left + 'px';
   nodeEditor.style.top = top + 'px';
@@ -1594,21 +1892,29 @@ function openNodeEditor(id){
   nodeEditor.style.height = h + 'px';
   nodeEditor.style.fontSize = clamp(14 * k, 13, 19) + 'px';
   nodeEditor.style.fontWeight = n.depth <= 1 ? '600' : '500';
-  nodeEditor.value = n.text;
+  nodeEditor.value = isNew ? NEW_NODE_TEXT : n.text;
   nodeEditor.focus();
   nodeEditor.select();
+  updateNodeBar();
 }
 function closeNodeEditor(){
+  const ed = editing;
   editing = null;
   nodeEditor.style.display = 'none';
+  if(ed && ed.isNew) discardNewPlaceholder(ed);
+  updateNodeBar();
 }
 function commitNodeEditor(){
   if(!editing) return;
-  const node = editing.node;
+  const ed = editing;
+  const node = ed.node;
   editing = null;
   const val = nodeEditor.value.replace(/\s+/g, ' ').trim();
   nodeEditor.style.display = 'none';
-  if(!val){ renderNow(); return; }
+  if(!val || (ed.isNew && val === NEW_NODE_TEXT)){
+    if(ed.isNew){ discardNewPlaceholder(ed); updateNodeBar(); return; }
+    renderNow(); return;
+  }
   const old = node.text;
   if(val === old){ renderNow(); return; }
   if(node.lineIdx >= 0){
@@ -2461,6 +2767,17 @@ function bindEvents(){
   canvas.addEventListener('pointercancel', onCanvasPointerEnd);
   canvas.addEventListener('contextmenu', function(e){ e.preventDefault(); });
 
+  /* 节点浮动操作条：加子分支 / 加同级 / 改名 / 删除 */
+  $('#nodeBar').addEventListener('click', function(e){
+    const b = e.target.closest('button[data-act]');
+    if(!b || b.disabled || !state.selected) return;
+    const act = b.dataset.act;
+    if(act === 'child') beginAddNode(state.selected, 'child');
+    else if(act === 'sibling') beginAddNode(state.selected, 'sibling');
+    else if(act === 'rename') openNodeEditor(state.selected);
+    else if(act === 'delete') requestDelete(state.selected);
+  });
+
   stage.addEventListener('wheel', function(e){
     e.preventDefault();
     const rect = stage.getBoundingClientRect();
@@ -2563,6 +2880,7 @@ function bindEvents(){
     if(e.key === 'Escape'){
       if(activePop){ closePopover(); return; }
       if($$('.overlay.open').length){ closeModals(); return; }
+      if(state.selected){ state.selected = null; applySelection(); return; }
       return;
     }
     const mod = e.metaKey || e.ctrlKey;
@@ -2589,7 +2907,7 @@ function bindEvents(){
   document.addEventListener('pointerdown', function(e){
     if(activePop && !activePop.el.contains(e.target) && !activePop.anchor.contains(e.target)) closePopover();
   }, true);
-  window.addEventListener('resize', function(){ closePopover(); });
+  window.addEventListener('resize', function(){ closePopover(); positionNodeBar(); });
 
   /* 尺寸变化自适应 */
   if(window.ResizeObserver){

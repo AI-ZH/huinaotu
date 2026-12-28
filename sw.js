@@ -1,5 +1,5 @@
 /* 会脑图 Service Worker：离线可用 */
-const VERSION = 'v1.0.0';
+const VERSION = 'v1.1.0';
 const CACHE = 'huinaotu-' + VERSION;
 
 function abs(p){ return new URL(p, self.registration.scope).href; }
