@@ -471,6 +471,19 @@ body.canvas-panning .pane-restore{display:none !important}
   background:var(--panel); color:var(--text); padding:0 10px; outline:none; text-align:center;
   box-shadow:0 14px 40px rgba(0,0,0,.25); font-family:inherit;
 }
+/* 拖拽文件导入提示 */
+.drop-mask{
+  position:fixed; inset:0; z-index:260; display:none; align-items:center; justify-content:center;
+  background:rgba(91,91,214,.12); backdrop-filter:blur(3px); -webkit-backdrop-filter:blur(3px); pointer-events:none;
+}
+body.drop-active .drop-mask{display:flex}
+.drop-box{
+  display:flex; flex-direction:column; align-items:center; gap:6px;
+  padding:24px 34px; border-radius:18px; border:2px dashed var(--accent);
+  background:var(--panel); color:var(--text); font-size:15px; font-weight:700;
+  box-shadow:var(--shadow); text-align:center;
+}
+.drop-box small{font-size:12px; font-weight:500; color:var(--text-3)}
 
 /* ============================================================
    响应式
@@ -548,6 +561,10 @@ body.canvas-panning .pane-restore{display:none !important}
   <button class="btn only-desktop" id="btnDocs" title="我的脑图">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
     <span class="lbl">我的</span>
+  </button>
+  <button class="btn only-desktop" id="btnImport" title="导入本地文件（.md / .txt / .xmind / .json）">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3.5"/><path d="m7.5 8 4.5-4.5L16.5 8"/><path d="M4.5 20h15"/></svg>
+    <span class="lbl">导入</span>
   </button>
 
   <div class="layout-seg only-desktop" id="layoutSeg" role="group" aria-label="布局">
@@ -718,6 +735,10 @@ body.canvas-panning .pane-restore{display:none !important}
 </div>
 
 <input id="nodeEditor" class="node-editor" autocomplete="off" spellcheck="false" aria-label="编辑节点文字">
+<input id="fileImport" type="file" accept=".md,.markdown,.txt,.xmind,.json,text/markdown,text/plain,application/json" hidden>
+<div class="drop-mask" id="dropMask" aria-hidden="true">
+  <div class="drop-box">松开即可导入脑图<small>支持 .md / .txt / .xmind / .json</small></div>
+</div>
 
 <script>
 (function(){
@@ -2488,6 +2509,259 @@ function fallbackCopy(text){
 }
 
 /* ============================================================
+   导入本地思维导图 / 大纲（.md / .txt / .xmind / .json）
+   ============================================================ */
+const IMPORT_EXTS = ['md', 'markdown', 'txt', 'text', 'xmind', 'json'];
+
+function pickImportFile(){
+  const inp = $('#fileImport');
+  if(!inp) return;
+  inp.value = '';
+  inp.click();
+}
+function baseNameOf(filename){
+  return String(filename || '').replace(/\.[^.]+$/, '').trim() || '导入的脑图';
+}
+/* 把常见 Markdown / 纯文本整理成会脑图能识别的大纲格式 */
+function normalizeImportedText(raw){
+  const lines = String(raw == null ? '' : raw).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
+  const out = [];
+  let inCode = false;
+  for(let i = 0; i < lines.length; i++){
+    let line = lines[i];
+    const t = line.trim();
+    if(/^```/.test(t) || /^~~~/.test(t)){ inCode = !inCode; continue; }
+    if(inCode || !t) continue;
+    if(/^(-{3,}|\*{3,}|_{3,}|={3,})$/.test(t)) continue;                    // 分隔线
+    if(/^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?$/.test(t)) continue;      // 表格分隔行
+    line = line.replace(/^(\s*)(?:>\s?)+/, '$1');                            // 引用块前缀
+    // 任务列表：- [ ] / - [x] → ☐ / ☑
+    line = line.replace(/^(\s*)([-*+•])([ \t]+)\[([ xX])\][ \t]+/, function(_, a, b, sp, c){
+      return a + b + sp + (c === ' ' ? '☐ ' : '☑ ');
+    });
+    const m = line.match(/^(\s*(?:#{1,6}[ \t]+|[-*+•▪◦·–—][ \t]+|\d{1,3}[.、)）][ \t]+)?)(.*)$/);
+    const head = m ? m[1] : (line.match(/^\s*/) || [''])[0];
+    let body = m ? m[2] : line.slice(head.length);
+    body = body
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/\[([^\]]+)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/__([^_]+)__/g, '$1')
+      .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1$2')
+      .replace(/[ \t]+#+[ \t]*$/, '')                                        // 标题闭合 #
+      .trim();
+    if(!body) continue;
+    out.push(head + body);
+  }
+  return out.join('\n');
+}
+/* 把「中心主题 + attached 子主题」树转成大綱行 */
+function outlineFromTopic(topic, depth, lines){
+  if(!topic) return;
+  const rawTitle = (typeof topic === 'string') ? topic : (topic.title == null ? '' : String(topic.title));
+  const title = rawTitle.replace(/\s+/g, ' ').trim();
+  if(depth === 0) lines.push('# ' + (title || '中心主题'));
+  else lines.push('  '.repeat(depth) + (title || '（未命名）'));
+  const kids = (topic && topic.children && Array.isArray(topic.children.attached)) ? topic.children.attached : [];
+  for(const k of kids) outlineFromTopic(k, depth + 1, lines);
+}
+function xmlChild(el, name){
+  const list = el && el.children ? Array.from(el.children) : [];
+  for(const ch of list){
+    if(String(ch.localName || ch.nodeName || '').toLowerCase() === name) return ch;
+  }
+  return null;
+}
+function xmlChildren(el, name){
+  return (el && el.children ? Array.from(el.children) : []).filter(function(ch){
+    return String(ch.localName || ch.nodeName || '').toLowerCase() === name;
+  });
+}
+function outlineFromTopicEl(el, depth, lines){
+  const t = xmlChild(el, 'title');
+  const title = t ? (t.textContent || '').replace(/\s+/g, ' ').trim() : '';
+  if(depth === 0) lines.push('# ' + (title || '中心主题'));
+  else lines.push('  '.repeat(depth) + (title || '（未命名）'));
+  const childrenEl = xmlChild(el, 'children');
+  if(!childrenEl) return;
+  for(const g of xmlChildren(childrenEl, 'topics')){
+    const tp = (g.getAttribute && (g.getAttribute('type') || 'attached')) || 'attached';
+    if(tp !== 'attached') continue;
+    for(const k of xmlChildren(g, 'topic')) outlineFromTopicEl(k, depth + 1, lines);
+  }
+}
+function parseImportedText(raw, filename){
+  let outline = normalizeImportedText(raw);
+  if(!outline.trim()) throw new Error('文件内容为空');
+  if(outline.split('\n').length > 4000) throw new Error('节点太多（超过 4000 行），暂不支持');
+  const base = baseNameOf(filename);
+  const tree = parseOutline(outline, base);
+  const title = tree.root.lineIdx >= 0 ? (tree.root.text || base) : base;
+  return [{ title: title, outline: outline, layout: 'right' }];
+}
+function parseImportedJSON(text, filename){
+  let data;
+  try{ data = JSON.parse(String(text).replace(/^\uFEFF/, '')); }catch(e){ throw new Error('JSON 格式不正确'); }
+  const base = baseNameOf(filename);
+  const docs = [];
+  function pushDoc(o){
+    if(!o || typeof o !== 'object' || Array.isArray(o)) return;
+    let outline = '';
+    if(typeof o.outline === 'string') outline = o.outline;
+    else if(typeof o.text === 'string') outline = o.text;
+    else if(o.root && typeof o.root === 'object'){
+      const lines = [];
+      outlineFromTopic(o.root, 0, lines);
+      outline = lines.join('\n');
+    }
+    if(!outline || !outline.trim()) return;
+    outline = normalizeImportedText(outline);
+    if(!outline.trim()) return;
+    docs.push({
+      title: (typeof o.title === 'string' && o.title.trim()) || base,
+      outline: outline,
+      layout: o.layout === 'down' ? 'down' : 'right'
+    });
+  }
+  if(Array.isArray(data)) data.forEach(pushDoc);
+  else if(data && Array.isArray(data.docs)) data.docs.forEach(pushDoc);
+  else pushDoc(data);
+  if(!docs.length) throw new Error('JSON 里没有可识别的大纲内容');
+  return docs;
+}
+/* 读取 ZIP：解析中央目录，按需用 DecompressionStream 解压（.xmind 本质是 zip） */
+async function readZipEntries(buf){
+  const dv = new DataView(buf);
+  const u8 = new Uint8Array(buf);
+  let eocd = -1;
+  const minPos = Math.max(0, u8.length - 65557);
+  for(let i = u8.length - 22; i >= minPos; i--){
+    if(dv.getUint32(i, true) === 0x06054b50){ eocd = i; break; }
+  }
+  if(eocd < 0) throw new Error('不是有效的 .xmind 压缩包');
+  const count = dv.getUint16(eocd + 10, true);
+  let off = dv.getUint32(eocd + 16, true);
+  const entries = {};
+  const td = new TextDecoder('utf-8');
+  for(let i = 0; i < count; i++){
+    if(off + 46 > u8.length || dv.getUint32(off, true) !== 0x02014b50) break;
+    const method = dv.getUint16(off + 10, true);
+    const csize = dv.getUint32(off + 20, true);
+    const nlen = dv.getUint16(off + 28, true);
+    const elen = dv.getUint16(off + 30, true);
+    const clen = dv.getUint16(off + 32, true);
+    const lho = dv.getUint32(off + 42, true);
+    const name = td.decode(u8.subarray(off + 46, off + 46 + nlen));
+    entries[name] = { method: method, csize: csize, lho: lho };
+    off += 46 + nlen + elen + clen;
+  }
+  return {
+    names: Object.keys(entries),
+    async text(name){
+      const e = entries[name];
+      if(!e) return null;
+      if(e.lho + 30 > u8.length || dv.getUint32(e.lho, true) !== 0x04034b50) throw new Error('压缩包已损坏');
+      const ln = dv.getUint16(e.lho + 26, true);
+      const le = dv.getUint16(e.lho + 28, true);
+      const start = e.lho + 30 + ln + le;
+      const data = u8.subarray(start, start + e.csize);
+      if(e.method === 0) return td.decode(data);
+      if(e.method === 8){
+        if(typeof DecompressionStream === 'undefined') throw new Error('当前浏览器不支持解压 .xmind，可先在 XMind 里导出为 Markdown 再导入');
+        const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+        return await new Response(stream).text();
+      }
+      throw new Error('压缩包使用了不支持的压缩方式');
+    }
+  };
+}
+async function parseXMindFile(file){
+  const buf = await file.arrayBuffer();
+  const zip = await readZipEntries(buf);
+  const base = baseNameOf(file.name);
+  const items = [];
+  if(zip.names.indexOf('content.json') >= 0){
+    let data;
+    try{ data = JSON.parse(await zip.text('content.json')); }catch(e){ throw new Error('XMind 内容解析失败'); }
+    const sheets = Array.isArray(data) ? data : (data && Array.isArray(data.sheets) ? data.sheets : []);
+    for(const sheet of sheets){
+      const root = sheet && sheet.rootTopic;
+      if(!root) continue;
+      const lines = [];
+      outlineFromTopic(root, 0, lines);
+      if(!lines.length) continue;
+      const outline = normalizeImportedText(lines.join('\n'));
+      if(!outline.trim()) continue;
+      const title = (root.title && String(root.title).trim()) || (sheet.title && String(sheet.title).trim()) || base;
+      items.push({ title: title, outline: outline, layout: 'right' });
+    }
+  } else if(zip.names.indexOf('content.xml') >= 0){
+    const xml = await zip.text('content.xml');
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    if(doc.getElementsByTagName('parsererror').length) throw new Error('XMind 内容解析失败');
+    const sheets = Array.from(doc.getElementsByTagName('sheet'));
+    for(const sheet of sheets){
+      let topicEl = null;
+      for(const ch of Array.from(sheet.children || [])){
+        if(String(ch.localName || ch.nodeName || '').toLowerCase() === 'topic'){ topicEl = ch; break; }
+      }
+      if(!topicEl) continue;
+      const lines = [];
+      outlineFromTopicEl(topicEl, 0, lines);
+      if(!lines.length) continue;
+      const outline = normalizeImportedText(lines.join('\n'));
+      if(!outline.trim()) continue;
+      const t = xmlChild(topicEl, 'title');
+      const title = (t && (t.textContent || '').trim()) || (sheet.getElementsByTagName('title')[0] || {}).textContent || base;
+      items.push({ title: title, outline: outline, layout: 'right' });
+    }
+  }
+  if(!items.length) throw new Error('没在 .xmind 文件里找到可导入的主题');
+  return items;
+}
+async function importFile(file){
+  if(!file) return;
+  const name = String(file.name || '导入的脑图');
+  const ext = (name.match(/\.([a-z0-9]+)$/i) || [null, ''])[1].toLowerCase();
+  const isPlainText = (ext === '') && file.type && file.type.indexOf('text/') === 0;
+  if(IMPORT_EXTS.indexOf(ext) < 0 && !isPlainText){
+    toast('暂不支持该格式，请选择 .md / .txt / .xmind / .json 文件');
+    return;
+  }
+  if(file.size > 20 * 1024 * 1024){ toast('文件太大（超过 20MB），暂不支持导入'); return; }
+  toast('正在读取文件…');
+  let docs = null;
+  try{
+    if(ext === 'xmind') docs = await parseXMindFile(file);
+    else if(ext === 'json') docs = parseImportedJSON(await file.text(), name);
+    else docs = parseImportedText(await file.text(), name);
+  }catch(err){
+    toast('导入失败：' + ((err && err.message) || '文件无法识别'));
+    return;
+  }
+  if(!docs || !docs.length){ toast('文件里没有可导入的内容'); return; }
+  persist();
+  let lastDoc = null, totalNodes = 0;
+  for(const d of docs){
+    const count = parseOutline(d.outline, d.title).count;
+    totalNodes += count;
+    const doc = { id: uid(), title: d.title || '导入的脑图', outline: d.outline,
+                  layout: d.layout === 'down' ? 'down' : 'right', collapsed: [], updatedAt: Date.now(), count: count };
+    state.docs.push(doc);
+    lastDoc = doc;
+  }
+  openDoc(lastDoc.id, true);
+  persist();
+  renderDocsList();
+  if(window.innerWidth <= 820) setMobileView('map');
+  viewUserMoved = false;
+  renderNow();
+  fitView(false);
+  toast('已导入「' + lastDoc.title + '」' + (docs.length > 1 ? ' 等 ' + docs.length + ' 份' : '') + ' · ' + totalNodes + ' 个节点');
+}
+
+/* ============================================================
    UI 更新辅助
    ============================================================ */
 function updateLayoutUI(){
@@ -2512,6 +2786,7 @@ function openMoreMenu(anchor){
   el.innerHTML =
     '<button type="button" data-m="tpl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="1.8"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.8"/></svg>选择模板</button>' +
     '<button type="button" data-m="docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>我的脑图</button>' +
+    '<button type="button" data-m="import"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3.5"/><path d="m7.5 8 4.5-4.5L16.5 8"/><path d="M4.5 20h15"/></svg>导入本地文件（.md / .xmind）</button>' +
     '<div class="sep"></div>' +
     '<div class="more-row"><span class="more-lbl">布局</span><div class="more-seg">' +
       '<button type="button" class="chip' + (state.layout === 'right' ? ' active' : '') + '" data-layout="right">导图</button>' +
@@ -2536,6 +2811,7 @@ function openMoreMenu(anchor){
     if(!act) return;
     if(act === 'tpl'){ closePopover(); openOverlay($('#ovTemplate')); }
     else if(act === 'docs'){ closePopover(); renderDocsList(); openOverlay($('#ovDocs')); }
+    else if(act === 'import'){ closePopover(); pickImportFile(); }
     else if(act === 'theme'){ closePopover(); setTheme(state.theme === 'dark' ? 'light' : 'dark'); toast(state.theme === 'dark' ? '已切换深色模式' : '已切换浅色模式'); }
     else if(act === 'png'){ closePopover(); exportPNG(); }
     else if(act === 'svg'){ closePopover(); exportSVG(); }
@@ -2744,6 +3020,43 @@ function bindEvents(){
   $('#btnDocs').addEventListener('click', function(){
     closePopover(); renderDocsList(); openOverlay($('#ovDocs'));
   });
+  /* 导入本地文件 */
+  $('#btnImport').addEventListener('click', function(){ pickImportFile(); });
+  $('#fileImport').addEventListener('change', function(){
+    const f = this.files && this.files[0];
+    if(f) importFile(f);
+  });
+  (function bindFileDrop(){
+    const hasFiles = function(e){
+      const types = e.dataTransfer && e.dataTransfer.types;
+      return !!types && Array.prototype.indexOf.call(types, 'Files') >= 0;
+    };
+    let depth = 0;
+    window.addEventListener('dragenter', function(e){
+      if(!hasFiles(e)) return;
+      e.preventDefault();
+      depth++;
+      document.body.classList.add('drop-active');
+    });
+    window.addEventListener('dragover', function(e){
+      if(!hasFiles(e)) return;
+      e.preventDefault();
+      try{ e.dataTransfer.dropEffect = 'copy'; }catch(err){}
+    });
+    window.addEventListener('dragleave', function(e){
+      if(!hasFiles(e)) return;
+      depth = Math.max(0, depth - 1);
+      if(!depth) document.body.classList.remove('drop-active');
+    });
+    window.addEventListener('drop', function(e){
+      if(!hasFiles(e)) return;
+      e.preventDefault();
+      depth = 0;
+      document.body.classList.remove('drop-active');
+      const f = e.dataTransfer.files && e.dataTransfer.files[0];
+      if(f) importFile(f);
+    });
+  })();
   $('#btnTheme').addEventListener('click', function(){
     setTheme(state.theme === 'dark' ? 'light' : 'dark');
     toast(state.theme === 'dark' ? '已切换深色模式' : '已切换浅色模式');
