@@ -494,6 +494,12 @@ body.timeup .timer-chip, body.timeup .hud-time{color:#fff !important; background
 .sp-btn.active{background:var(--accent); border-color:var(--accent); color:#fff}
 .sp-btn:disabled{opacity:.38; cursor:default; pointer-events:none}
 .sp-btn.sp-bold{font-size:14px; font-family:Georgia, 'Times New Roman', serif; min-width:32px}
+.sp-btn.sp-var{padding:0 7px; gap:4px}
+.sp-btn .pv{
+  width:13px; height:11px; border-radius:3px; border:1.5px solid transparent; flex:none;
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.05); background:#4f46e5; border-color:#4f46e5;
+}
+.sp-btn.active .pv{box-shadow:0 0 0 1.5px rgba(255,255,255,.78)}
 
 /* 拖拽移动节点 */
 #vp .node.drag-source{opacity:.4}
@@ -1078,8 +1084,9 @@ function customColorOf(n){
   return isHexColor(c) ? c : null;
 }
 
-/* 节点文字样式：加粗 / 字号（sz: s | m | l） */
+/* 节点文字样式：加粗 / 字号（sz: s | m | l）/ 外观（v: solid 实色 | soft 浅色 | outline 描边） */
 const TEXT_SIZE_FACTOR = { s: 0.86, m: 1, l: 1.2 };
+const NODE_VARIANTS = ['solid', 'soft', 'outline'];
 function sanitizeStyles(obj){
   const out = {};
   if(!obj || typeof obj !== 'object' || Array.isArray(obj)) return out;
@@ -1089,16 +1096,25 @@ function sanitizeStyles(obj){
     const o = {};
     if(v.b) o.b = 1;
     if(v.sz === 's' || v.sz === 'l') o.sz = v.sz;
-    if(o.b || o.sz) out[k] = o;
+    if(v.v === 'solid' || v.v === 'soft' || v.v === 'outline') o.v = v.v;
+    if(o.b || o.sz || o.v) out[k] = o;
   });
   return out;
+}
+function defaultVariantFor(n){
+  return n && n.depth >= 2 ? 'soft' : 'solid';
 }
 function nodeStyleOf(n){
   const o = (state.styles && n) ? state.styles[n.id] : null;
   return {
     bold: !!(o && o.b) && !!n && n.depth > 0,
-    sz: (o && (o.sz === 's' || o.sz === 'l')) ? o.sz : 'm'
+    sz: (o && (o.sz === 's' || o.sz === 'l')) ? o.sz : 'm',
+    v: (o && NODE_VARIANTS.indexOf(o.v) >= 0) ? o.v : null
   };
+}
+function nodeVariantOf(n){
+  const sty = nodeStyleOf(n);
+  return sty.v || defaultVariantFor(n);
 }
 function effectiveStyleFor(n){
   const base = styleFor(n.depth);
@@ -1359,25 +1375,40 @@ function badgeMarkup(n, col, T){
 function nodeMarkup(n, T){
   let fill, stroke = 'none', strokeW = 0, textCol, accentCol;
   const custom = customColorOf(n);
+  const variant = nodeVariantOf(n);
   if(n.depth === 0){
-    if(custom){
-      fill = custom; accentCol = custom;
+    const rootCol = custom || T.colors[0];
+    accentCol = rootCol;
+    if(variant === 'soft'){
+      fill = mixHex(rootCol, T.canvas, T.dark ? 0.80 : 0.88);
+      stroke = mixHex(rootCol, T.canvas, T.dark ? 0.38 : 0.42);
+      strokeW = 2; textCol = T.text;
+    } else if(variant === 'outline'){
+      fill = mixHex(rootCol, T.canvas, T.dark ? 0.94 : 0.965);
+      stroke = rootCol; strokeW = 2;
+      textCol = T.dark ? mixHex(rootCol, '#ffffff', 0.45) : mixHex(rootCol, '#000000', 0.22);
+    } else if(custom){
+      fill = custom;
       textCol = luminance(custom) > 0.6 ? '#101521' : '#ffffff';
     } else {
-      fill = 'url(#mmRoot)'; textCol = '#ffffff'; accentCol = T.colors[0];
+      fill = 'url(#mmRoot)'; textCol = '#ffffff';
     }
   } else {
     const col = custom || T.colors[n.branch % T.colors.length];
     accentCol = col;
-    if(n.depth === 1 || custom){
+    if(variant === 'soft'){
+      fill = mixHex(col, T.canvas, T.dark ? 0.82 : 0.90);
+      stroke = mixHex(col, T.canvas, T.dark ? 0.45 : 0.52);
+      strokeW = 1.4; textCol = T.text;
+    } else if(variant === 'outline'){
+      fill = mixHex(col, T.canvas, T.dark ? 0.94 : 0.965);
+      stroke = col; strokeW = 1.6;
+      textCol = T.dark ? mixHex(col, '#ffffff', 0.45) : mixHex(col, '#000000', 0.22);
+    } else {
       fill = col; textCol = luminance(col) > 0.62 ? '#101521' : '#ffffff';
       if(custom && n.depth >= 2){
         stroke = mixHex(col, T.dark ? '#ffffff' : '#000000', T.dark ? 0.14 : 0.18); strokeW = 1;
       }
-    } else {
-      fill = mixHex(col, T.canvas, T.dark ? 0.82 : 0.90);
-      stroke = mixHex(col, T.canvas, T.dark ? 0.45 : 0.52);
-      strokeW = 1.4; textCol = T.text;
     }
   }
   const st = n.st;
@@ -2377,8 +2408,9 @@ function updateNodeStyle(id, mutator, record){
   const clean = {};
   if(cur.b && n.depth > 0) clean.b = 1;
   if(cur.sz === 's' || cur.sz === 'l') clean.sz = cur.sz;
+  if(NODE_VARIANTS.indexOf(cur.v) >= 0 && cur.v !== defaultVariantFor(n)) clean.v = cur.v;
   let changed = false;
-  if(clean.b || clean.sz){
+  if(clean.b || clean.sz || clean.v){
     if(JSON.stringify(clean) !== JSON.stringify(state.styles[id] || {})){ state.styles[id] = clean; changed = true; }
   } else if(state.styles[id]){
     delete state.styles[id]; changed = true;
@@ -2400,6 +2432,10 @@ function toggleNodeBold(id){
 function setNodeTextSize(id, sz){
   if(['s', 'm', 'l'].indexOf(sz) < 0) return;
   updateNodeStyle(id, function(o){ if(sz === 'm') delete o.sz; else o.sz = sz; }, true);
+}
+function setNodeVariant(id, v){
+  if(NODE_VARIANTS.indexOf(v) < 0) return;
+  updateNodeStyle(id, function(o, n){ if(v === defaultVariantFor(n)) delete o.v; else o.v = v; }, true);
 }
 function resetNodeAppearance(id, record){
   const n = sceneRef ? sceneRef.byId.get(id) : null;
@@ -2438,6 +2474,24 @@ function syncStylePop(){
   pop.querySelectorAll('.sp-btn[data-sz]').forEach(function(b){
     b.classList.toggle('active', b.dataset.sz === sty.sz);
   });
+  const curV = nodeVariantOf(n);
+  pop.querySelectorAll('.sp-btn[data-variant]').forEach(function(b){
+    b.classList.toggle('active', b.dataset.variant === curV);
+  });
+  const T = THEMES[state.theme];
+  const pvCol = cur || (n.depth === 0 ? T.colors[0] : T.colors[n.branch % T.colors.length]);
+  const pvSolid = pop.querySelector('.pv-solid');
+  if(pvSolid) pvSolid.style.background = pvCol;
+  const pvSoft = pop.querySelector('.pv-soft');
+  if(pvSoft){
+    pvSoft.style.background = mixHex(pvCol, T.canvas, T.dark ? 0.82 : 0.90);
+    pvSoft.style.borderColor = mixHex(pvCol, T.canvas, T.dark ? 0.45 : 0.52);
+  }
+  const pvOutline = pop.querySelector('.pv-outline');
+  if(pvOutline){
+    pvOutline.style.background = mixHex(pvCol, T.canvas, T.dark ? 0.94 : 0.965);
+    pvOutline.style.borderColor = pvCol;
+  }
 }
 function openStylePop(anchor){
   if(activePop && activePop.anchor === anchor){ closePopover(); return; }
@@ -2449,7 +2503,7 @@ function openStylePop(anchor){
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-label', '修改节点样式');
   el.innerHTML =
-    '<div class="cp-title">' + (n.depth === 0 ? '中心主题颜色与文字' : '当前框的颜色与文字') + '</div>' +
+    '<div class="cp-title">' + (n.depth === 0 ? '中心主题的颜色与样式' : '当前框的颜色与样式') + '</div>' +
     '<div class="cp-grid">' + NODE_COLORS.map(function(c){
       return '<button type="button" class="cp-sw" data-color="' + c + '"' +
         (luminance(c) > 0.62 ? ' data-light="1"' : '') +
@@ -2460,7 +2514,12 @@ function openStylePop(anchor){
       '<label class="cp-custom" title="打开取色器自由选色"><input type="color" id="cpColorInput" value="' + (cur || '#4f46e5') + '" aria-label="自定义颜色"><span>自定义</span></label>' +
     '</div>' +
     '<div class="sp-div"></div>' +
-    '<div class="sp-row"><span class="sp-lbl">文字</span><div class="sp-group">' +
+    '<div class="sp-row"><span class="sp-lbl">外观</span><div class="sp-group">' +
+      '<button type="button" class="sp-btn sp-var" data-variant="solid" title="实色填充"><i class="pv pv-solid"></i>实色</button>' +
+      '<button type="button" class="sp-btn sp-var" data-variant="soft" title="浅色底 + 同色描边（默认叶节点样式）"><i class="pv pv-soft"></i>浅色</button>' +
+      '<button type="button" class="sp-btn sp-var" data-variant="outline" title="浅底 + 彩色描边与文字"><i class="pv pv-outline"></i>描边</button>' +
+    '</div></div>' +
+    '<div class="sp-row" style="margin-top:7px"><span class="sp-lbl">文字</span><div class="sp-group">' +
       '<button type="button" class="sp-btn sp-bold cp-bold-btn" title="加粗 / 取消加粗" aria-label="加粗">B</button>' +
       '<button type="button" class="sp-btn" data-sz="s" title="小字号">小</button>' +
       '<button type="button" class="sp-btn" data-sz="m" title="标准字号">标准</button>' +
@@ -2478,6 +2537,11 @@ function openStylePop(anchor){
     }
     if(e.target.closest('.cp-bold-btn')){
       toggleNodeBold(state.selected);
+      return;
+    }
+    const vBtn = e.target.closest('.sp-btn[data-variant]');
+    if(vBtn){
+      setNodeVariant(state.selected, vBtn.dataset.variant);
       return;
     }
     const szBtn = e.target.closest('.sp-btn[data-sz]');
@@ -3896,7 +3960,7 @@ function bindEvents(){
       '· <code>- 要点</code> 列表符号会自动识别<br>' +
       '· <code># 标题</code> 也可表示层级<br>' +
       '· 末行空条目 <code>- </code> 回车退回上一级<br>' +
-      '· 点选节点改样式（颜色 / 加粗 / 字号）、加 / 删分支，双击直接编辑<br>' +
+      '· 点选节点改样式（颜色 / 实色·浅色·描边 / 加粗字号）、加 / 删分支，双击直接编辑<br>' +
       '· 拖动节点：放到节点的前 / 后边缘插入同级，放到中间成为子分支<br>' +
       '· <code>Ctrl/⌘ + F</code> 查找节点，Enter 跳下一个；手机在「更多」菜单<br>' +
       '· 多个顶级标题时，顶栏标题自动作为中心主题';
