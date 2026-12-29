@@ -511,6 +511,8 @@ body.timeup .timer-chip, body.timeup .hud-time{color:#fff !important; background
   box-shadow:inset 0 0 0 1px rgba(0,0,0,.05); background:#4f46e5; border-color:#4f46e5;
 }
 .sp-btn.active .pv{box-shadow:0 0 0 1.5px rgba(255,255,255,.78)}
+.sp-btn.sp-align{min-width:34px; padding:0 7px}
+.sp-btn.sp-align svg{width:15px; height:15px; display:block}
 
 /* 拖拽移动节点 */
 #vp .resize-hint{pointer-events:none}
@@ -582,9 +584,18 @@ body.canvas-panning .pane-restore{display:none !important}
 
 .node-editor{
   position:fixed; z-index:170; display:none; border:2px solid var(--accent); border-radius:10px;
-  background:var(--panel); color:var(--text); padding:0 10px; outline:none; text-align:center;
-  box-shadow:0 14px 40px rgba(0,0,0,.25); font-family:inherit;
+  background:var(--panel); color:var(--text); padding:6px 10px; outline:none; text-align:left;
+  box-shadow:0 14px 40px rgba(0,0,0,.25); font-family:inherit; line-height:1.5;
+  resize:none; overflow:hidden; white-space:pre-wrap; overflow-wrap:break-word;
+  box-sizing:border-box;
 }
+.edit-hint{
+  position:fixed; z-index:171; display:none; pointer-events:none;
+  padding:4px 8px; border-radius:7px; background:rgba(23,28,42,.9); color:#fff;
+  font-size:11px; font-weight:500; line-height:1.35; white-space:nowrap;
+  box-shadow:0 4px 14px rgba(0,0,0,.22);
+}
+[data-theme="dark"] .edit-hint{background:#e9edf6; color:#101521}
 /* 拖拽文件导入提示 */
 .drop-mask{
   position:fixed; inset:0; z-index:260; display:none; align-items:center; justify-content:center;
@@ -878,7 +889,8 @@ body.drop-active .drop-mask{display:flex}
 </div>
 <div class="drag-hint" id="dragHint" aria-hidden="true"></div>
 
-<input id="nodeEditor" class="node-editor" autocomplete="off" spellcheck="false" aria-label="编辑节点文字">
+<textarea id="nodeEditor" class="node-editor" rows="1" autocomplete="off" spellcheck="false" aria-label="编辑节点文字"></textarea>
+<div id="editHint" class="edit-hint" aria-hidden="true">Enter 换行 · Ctrl/⌘+Enter 完成</div>
 <input id="fileImport" type="file" accept=".md,.markdown,.txt,.xmind,.json,text/markdown,text/plain,application/json" hidden>
 <div class="drop-mask" id="dropMask" aria-hidden="true">
   <div class="drop-box">松开即可导入脑图<small>支持 .md / .txt / .xmind / .json</small></div>
@@ -1107,9 +1119,10 @@ function customColorOf(n){
   return isHexColor(c) ? c : null;
 }
 
-/* 节点文字样式：加粗 / 字号（sz: s | m | l）/ 外观（v: solid 实色 | soft 浅色 | outline 描边） */
+/* 节点文字样式：加粗 / 字号（sz: s | m | l）/ 外观（v: solid 实色 | soft 浅色 | outline 描边）/ 对齐（a: c 居中 | r 右对齐，默认左对齐） */
 const TEXT_SIZE_FACTOR = { s: 0.86, m: 1, l: 1.2 };
 const NODE_VARIANTS = ['solid', 'soft', 'outline'];
+const NODE_ALIGNS = ['l', 'c', 'r'];
 const NODE_WIDTH_MIN = 64, NODE_WIDTH_MAX = 760;
 function sanitizeStyles(obj){
   const out = {};
@@ -1121,8 +1134,9 @@ function sanitizeStyles(obj){
     if(v.b) o.b = 1;
     if(v.sz === 's' || v.sz === 'l') o.sz = v.sz;
     if(v.v === 'solid' || v.v === 'soft' || v.v === 'outline') o.v = v.v;
+    if(v.a === 'c' || v.a === 'r') o.a = v.a;
     if(typeof v.w === 'number' && isFinite(v.w)) o.w = Math.round(clamp(v.w, NODE_WIDTH_MIN, NODE_WIDTH_MAX));
-    if(o.b || o.sz || o.v || o.w) out[k] = o;
+    if(o.b || o.sz || o.v || o.a || o.w) out[k] = o;
   });
   return out;
 }
@@ -1135,6 +1149,7 @@ function nodeStyleOf(n){
     bold: !!(o && o.b) && !!n && n.depth > 0,
     sz: (o && (o.sz === 's' || o.sz === 'l')) ? o.sz : 'm',
     v: (o && NODE_VARIANTS.indexOf(o.v) >= 0) ? o.v : null,
+    a: (o && (o.a === 'c' || o.a === 'r')) ? o.a : 'l',
     w: (o && typeof o.w === 'number' && isFinite(o.w)) ? o.w : null
   };
 }
@@ -1175,7 +1190,7 @@ let editing = null;
 
 /* DOM 引用 */
 let stage, canvas, vp, editor, titleInput, saveState, statsText, zoomVal, zoomOut, zoomIn;
-let nodeEditor, demoCrumb, demoProgress, demoPrev, demoNext, demoTimer, demoKeep, demoExit;
+let nodeEditor, editHint, demoCrumb, demoProgress, demoPrev, demoNext, demoTimer, demoKeep, demoExit;
 let timerChip, timerChipText;
 let activePop = null;
 let nodeEditorBlurTimer = null;
@@ -1193,6 +1208,18 @@ const CLOSERS = /^[，。、；：？！）」』》】…,.;:?!)\]}%]$/;
 function wrapText(text, font, maxW){
   const key = font + '|' + maxW + '|' + text;
   if(_memo.has(key)) return _memo.get(key);
+  const out = [];
+  const parts = String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n');
+  for(const part of parts){
+    if(part === ''){ out.push(''); continue; }
+    const lines = wrapParagraph(part, font, maxW);
+    for(const l of lines) out.push(l);
+  }
+  if(out.length === 0) out.push('');
+  _memo.set(key, out);
+  return out;
+}
+function wrapParagraph(text, font, maxW){
   const lines = [];
   let line = '';
   const tokens = text.match(/[A-Za-z0-9_\-.,:;!?'"()\[\]{}\/\\@#%&+*=<>~`$^|]+|\s+|./gu) || [];
@@ -1214,13 +1241,28 @@ function wrapText(text, font, maxW){
     }
   }
   if(line !== '' || lines.length === 0) lines.push(line.replace(/\s+$/, ''));
-  _memo.set(key, lines);
   return lines;
 }
 
 /* ============================================================
    解析大纲 → 树
    ============================================================ */
+/* 节点内手动换行：画布里存为 \n，大纲单行里用 ↵ 表示（避免多行破坏大纲层级） */
+const NODE_BREAK_MARK = '↵';
+function encodeNodeText(t){
+  return String(t == null ? '' : t).replace(/\r\n?/g, '\n').replace(/\n/g, NODE_BREAK_MARK);
+}
+function decodeNodeText(t){
+  return String(t == null ? '' : t).replace(/↵|<br\s*\/?>/gi, '\n').replace(/[ \t]*\n[ \t]*/g, '\n');
+}
+function normalizeEditedNodeText(raw){
+  const arr = String(raw == null ? '' : raw).replace(/\r\n?/g, '\n').split('\n').map(function(l){
+    return l.replace(/[ \t]+/g, ' ').trim();
+  });
+  while(arr.length && arr[0] === '') arr.shift();
+  while(arr.length && arr[arr.length - 1] === '') arr.pop();
+  return arr.join('\n');
+}
 function parseOutline(text, title){
   const lines = String(text == null ? '' : text).split(/\r?\n/);
   const roots = [], stack = [];
@@ -1247,6 +1289,7 @@ function parseOutline(text, title){
       if(bm){ body = bm[2].trim(); prefix = raw.slice(0, raw.length - bm[2].length); }
       else { body = rest.trim(); prefix = raw.slice(0, raw.length - rest.length); }
     }
+    if(body) body = decodeNodeText(body).trim();
     if(!body) continue;
 
     let eff;
@@ -1301,7 +1344,8 @@ function buildScene(tree, layout){
     n.depth = depth; n.branch = branch; n.parent = parent;
     n.collapsed = n.children.length > 0 && state.collapsed.has(n.id);
     const st = effectiveStyleFor(n);
-    const styW = nodeStyleOf(n).w;
+    const sty = nodeStyleOf(n);
+    const styW = sty.w;
     const font = st.weight + ' ' + st.size + 'px ' + FONT;
     const wrapW = styW ? Math.max(24, styW - st.padX * 2) : st.maxW;
     const lines = wrapText(n.text || ' ', font, wrapW);
@@ -1310,7 +1354,7 @@ function buildScene(tree, layout){
     n.w = styW ? styW : Math.max(st.minW, Math.ceil(mw) + st.padX * 2);
     n.lh = Math.round(st.size * 1.5);
     n.h = lines.length * n.lh + st.padY * 2;
-    n.lines = lines; n.st = st;
+    n.lines = lines; n.st = st; n.align = sty.a || 'l';
     nodes.push(n); byId.set(n.id, n);
     if(!n.collapsed){
       n.children.forEach((c, i) => walk(c, depth + 1, depth === 0 ? i : branch, n));
@@ -1441,15 +1485,18 @@ function nodeMarkup(n, T){
   }
   const st = n.st;
   const baseY = st.padY + (n.lh - st.size) / 2 + st.size * 0.79;
+  const align = n.align || 'l';
+  const tx = align === 'c' ? n.w / 2 : (align === 'r' ? n.w - st.padX : st.padX);
+  const anchorAttr = align === 'c' ? ' text-anchor="middle"' : (align === 'r' ? ' text-anchor="end"' : '');
   let tspans = '';
   for(let i = 0; i < n.lines.length; i++){
-    tspans += '<tspan x="' + st.padX + '" y="' + f1(baseY + i * n.lh) + '">' + esc(n.lines[i]) + '</tspan>';
+    tspans += '<tspan x="' + f1(tx) + '" y="' + f1(baseY + i * n.lh) + '">' + esc(n.lines[i]) + '</tspan>';
   }
   const badge = badgeMarkup(n, accentCol, T);
   return '<g class="node depth-' + n.depth + (n.collapsed ? ' collapsed' : '') + '" data-id="' + n.id + '" transform="translate(' + f1(n.x) + ' ' + f1(n.y) + ')">' +
     '<rect class="nbg" width="' + n.w + '" height="' + n.h + '" rx="' + st.r + '" fill="' + fill + '"' +
     (stroke !== 'none' ? ' stroke="' + stroke + '" stroke-width="' + strokeW + '"' : '') + '/>' +
-    '<text font-family=\'' + FONT + '\' font-size="' + st.size + '" font-weight="' + st.weight + '" fill="' + textCol + '">' + tspans + '</text>' +
+    '<text font-family=\'' + FONT + '\' font-size="' + st.size + '" font-weight="' + st.weight + '" fill="' + textCol + '"' + anchorAttr + '>' + tspans + '</text>' +
     badge + '</g>';
 }
 
@@ -1534,7 +1581,7 @@ function renderNow(opts){
 
   const root = tree.root;
   if(root.lineIdx >= 0){
-    const t = root.text || '';
+    const t = (root.text || '').replace(/\n+/g, ' ');
     state.title = t;
     if(document.activeElement !== titleInput && titleInput.value !== t) titleInput.value = t;
   }
@@ -2440,9 +2487,10 @@ function updateNodeStyle(id, mutator, record){
   if(cur.b && n.depth > 0) clean.b = 1;
   if(cur.sz === 's' || cur.sz === 'l') clean.sz = cur.sz;
   if(NODE_VARIANTS.indexOf(cur.v) >= 0 && cur.v !== defaultVariantFor(n)) clean.v = cur.v;
+  if(cur.a === 'c' || cur.a === 'r') clean.a = cur.a;
   if(typeof cur.w === 'number' && isFinite(cur.w)) clean.w = Math.round(clamp(cur.w, NODE_WIDTH_MIN, NODE_WIDTH_MAX));
   let changed = false;
-  if(clean.b || clean.sz || clean.v || clean.w){
+  if(clean.b || clean.sz || clean.v || clean.a || clean.w){
     if(JSON.stringify(clean) !== JSON.stringify(state.styles[id] || {})){ state.styles[id] = clean; changed = true; }
   } else if(state.styles[id]){
     delete state.styles[id]; changed = true;
@@ -2468,6 +2516,10 @@ function setNodeTextSize(id, sz){
 function setNodeVariant(id, v){
   if(NODE_VARIANTS.indexOf(v) < 0) return;
   updateNodeStyle(id, function(o, n){ if(v === defaultVariantFor(n)) delete o.v; else o.v = v; }, true);
+}
+function setNodeAlign(id, a){
+  if(NODE_ALIGNS.indexOf(a) < 0) return;
+  updateNodeStyle(id, function(o){ if(a === 'l') delete o.a; else o.a = a; }, true);
 }
 function setNodeWidth(id, w, opts){
   opts = opts || {};
@@ -2520,6 +2572,9 @@ function syncStylePop(){
   pop.querySelectorAll('.sp-btn[data-variant]').forEach(function(b){
     b.classList.toggle('active', b.dataset.variant === curV);
   });
+  pop.querySelectorAll('.sp-btn[data-align]').forEach(function(b){
+    b.classList.toggle('active', b.dataset.align === (sty.a || 'l'));
+  });
   const T = THEMES[state.theme];
   const pvCol = cur || (n.depth === 0 ? T.colors[0] : T.colors[n.branch % T.colors.length]);
   const pvSolid = pop.querySelector('.pv-solid');
@@ -2566,6 +2621,11 @@ function openStylePop(anchor){
       '<button type="button" class="sp-btn" data-sz="s" title="小字号">小</button>' +
       '<button type="button" class="sp-btn" data-sz="m" title="标准字号">标准</button>' +
       '<button type="button" class="sp-btn" data-sz="l" title="大字号">大</button>' +
+    '</div></div>' +
+    '<div class="sp-row" style="margin-top:7px"><span class="sp-lbl">对齐</span><div class="sp-group">' +
+      '<button type="button" class="sp-btn sp-align" data-align="l" title="左对齐" aria-label="左对齐"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2.5 3.5h11M2.5 6.5h7M2.5 9.5h11M2.5 12.5h7"/></svg></button>' +
+      '<button type="button" class="sp-btn sp-align" data-align="c" title="居中对齐" aria-label="居中对齐"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2.5 3.5h11M4.5 6.5h7M2.5 9.5h11M4.5 12.5h7"/></svg></button>' +
+      '<button type="button" class="sp-btn sp-align" data-align="r" title="右对齐" aria-label="右对齐"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2.5 3.5h11M6.5 6.5h7M2.5 9.5h11M6.5 12.5h7"/></svg></button>' +
     '</div></div>';
   el.addEventListener('click', function(e){
     const sw = e.target.closest('.cp-sw');
@@ -2589,6 +2649,11 @@ function openStylePop(anchor){
     const szBtn = e.target.closest('.sp-btn[data-sz]');
     if(szBtn){
       setNodeTextSize(state.selected, szBtn.dataset.sz);
+      return;
+    }
+    const aBtn = e.target.closest('.sp-btn[data-align]');
+    if(aBtn){
+      setNodeAlign(state.selected, aBtn.dataset.align);
     }
   });
   const colorInput = el.querySelector('#cpColorInput');
@@ -2621,6 +2686,34 @@ function selectNode(id){
   if(!demo && window.innerWidth <= 820) ensureNodeVisible(id);
 }
 
+function fitNodeEditorHeight(minH){
+  const mobile = window.innerWidth <= 820;
+  const prev = nodeEditor.style.height;
+  nodeEditor.style.height = 'auto';
+  const sh = Math.max(36, nodeEditor.scrollHeight + 4);
+  const maxH = Math.max(120, window.innerHeight - (mobile ? 120 : 24));
+  const h = Math.min(Math.max(sh, minH || 36), maxH);
+  nodeEditor.style.height = h + 'px';
+  nodeEditor.style.overflowY = sh > maxH + 1 ? 'auto' : 'hidden';
+  return h;
+}
+function positionEditHint(){
+  if(!editHint) return;
+  if(!editing || nodeEditor.style.display === 'none'){ editHint.style.display = 'none'; return; }
+  editHint.textContent = window.innerWidth <= 820
+    ? '回车换行 · 点空白处完成'
+    : 'Enter 换行 · Ctrl/⌘+Enter 完成 · Esc 取消';
+  editHint.style.display = 'block';
+  const left = parseFloat(nodeEditor.style.left) || 0;
+  const top = parseFloat(nodeEditor.style.top) || 0;
+  const h = nodeEditor.offsetHeight;
+  const hintW = editHint.offsetWidth, hintH = editHint.offsetHeight;
+  const hx = clamp(left, 8, Math.max(8, window.innerWidth - hintW - 8));
+  let hy = top + h + 6;
+  if(hy + hintH > window.innerHeight - 8) hy = Math.max(8, top - hintH - 6);
+  editHint.style.left = hx + 'px';
+  editHint.style.top = hy + 'px';
+}
 function openNodeEditor(id, opts){
   const n = sceneRef && sceneRef.byId.get(id);
   if(!n) return;
@@ -2634,30 +2727,41 @@ function openNodeEditor(id, opts){
   const sy = rect.top + view.ty + n.y * k;
   const maxW = Math.min(mobile ? 440 : 420, window.innerWidth - 24);
   const w = Math.min(maxW, Math.max(170, n.w * k + 28, (isNew || mobile) ? 230 : 0));
-  const h = Math.max(36, n.h * k);
   const left = clamp(sx - 8, 8, Math.max(8, window.innerWidth - w - 8));
-  let top = clamp(sy, 8, Math.max(8, window.innerHeight - h - 8));
-  // 手机上把输入框抬到上半屏，避免被软键盘挡住
-  if(mobile) top = clamp(top, 104, Math.max(104, window.innerHeight * 0.30));
   nodeEditor.style.display = 'block';
   nodeEditor.style.left = left + 'px';
-  nodeEditor.style.top = top + 'px';
   nodeEditor.style.width = w + 'px';
-  nodeEditor.style.height = h + 'px';
   // 手机上字号不小于 16px，避免 iOS 聚焦输入框时自动放大页面
   const baseSz = n.st ? n.st.size : 14;
   const scaleF = styleFor(n.depth) && styleFor(n.depth).size ? baseSz / styleFor(n.depth).size : 1;
-  nodeEditor.style.fontSize = ((mobile ? Math.max(16, clamp(14 * k, 13, 19)) : clamp(14 * k, 13, 19)) * scaleF).toFixed(1) + 'px';
+  const fontPx = (mobile ? Math.max(16, clamp(14 * k, 13, 19)) : clamp(14 * k, 13, 19)) * scaleF;
+  nodeEditor.style.fontSize = fontPx.toFixed(1) + 'px';
+  nodeEditor.style.lineHeight = Math.max(20, Math.round(fontPx * 1.5)) + 'px';
   nodeEditor.style.fontWeight = (n.st && n.st.weight >= 700) ? '700' : (n.depth <= 1 ? '600' : '500');
+  const align = n.align || 'l';
+  nodeEditor.style.textAlign = align === 'c' ? 'center' : (align === 'r' ? 'right' : 'left');
   nodeEditor.value = isNew ? NEW_NODE_TEXT : n.text;
-  nodeEditor.focus();
-  nodeEditor.select();
+  const minH = Math.max(36, n.h * k);
+  const h = fitNodeEditorHeight(minH);
+  let top = clamp(sy, 8, Math.max(8, window.innerHeight - h - 8));
+  // 手机上把输入框抬到上半屏，避免被软键盘挡住
+  if(mobile) top = clamp(top, 104, Math.max(104, window.innerHeight * 0.30));
+  nodeEditor.style.top = top + 'px';
+  positionEditHint();
+  // 触屏双击时在 pointerup 里立刻 focus 会被浏览器随后默认的焦点切换抢走，放到下一帧聚焦
+  setTimeout(function(){
+    if(editing && editing.id === id){
+      nodeEditor.focus();
+      nodeEditor.select();
+    }
+  }, 0);
   updateNodeBar();
 }
 function closeNodeEditor(){
   const ed = editing;
   editing = null;
   nodeEditor.style.display = 'none';
+  if(editHint) editHint.style.display = 'none';
   if(ed && ed.isNew) discardNewPlaceholder(ed);
   updateNodeBar();
 }
@@ -2666,8 +2770,9 @@ function commitNodeEditor(){
   const ed = editing;
   const node = ed.node;
   editing = null;
-  const val = nodeEditor.value.replace(/\s+/g, ' ').trim();
+  const val = normalizeEditedNodeText(nodeEditor.value);
   nodeEditor.style.display = 'none';
+  if(editHint) editHint.style.display = 'none';
   if(!val || (ed.isNew && val === NEW_NODE_TEXT)){
     if(ed.isNew){ discardNewPlaceholder(ed); updateNodeBar(); return; }
     renderNow(); return;
@@ -2677,14 +2782,14 @@ function commitNodeEditor(){
   if(node.lineIdx >= 0){
     const lines = state.outline.split('\n');
     if(lines[node.lineIdx] != null){
-      lines[node.lineIdx] = node.prefix + val;
+      lines[node.lineIdx] = node.prefix + encodeNodeText(val);
       editor.value = lines.join('\n');
       recordUndo(true);
       state.outline = editor.value;
     }
   } else {
     state.title = val;
-    titleInput.value = val;
+    titleInput.value = val.replace(/\n+/g, ' ');
   }
   state.selected = node.id;
   renderNow();
@@ -3323,7 +3428,7 @@ function collectSearchMatches(query){
   if(!q || !currentTree) return out;
   currentTree.map.forEach(function(n, id){
     if(!n || !n.text) return;
-    if(String(n.text).toLowerCase().indexOf(q) >= 0) out.push(id);
+    if(String(n.text).replace(/\n+/g, ' ').toLowerCase().indexOf(q) >= 0) out.push(id);
   });
   return out;
 }
@@ -3472,7 +3577,7 @@ function exportPNG(){
   img.src = url;
 }
 function downloadMD(){
-  const content = state.outline.replace(/\r\n/g, '\n');
+  const content = state.outline.replace(/\r\n/g, '\n').replace(/↵/g, '<br>');
   downloadBlob(new Blob([content], { type: 'text/markdown;charset=utf-8' }), safeName() + '.md');
   toast('已下载 Markdown 大纲');
 }
@@ -4128,8 +4233,9 @@ function bindEvents(){
       '· <code>- 要点</code> 列表符号会自动识别<br>' +
       '· <code># 标题</code> 也可表示层级<br>' +
       '· 末行空条目 <code>- </code> 回车退回上一级<br>' +
-      '· 点选节点改样式（颜色 / 实色·浅色·描边 / 加粗字号）、加 / 删分支，双击直接编辑<br>' +
-      '· 拖动节点右侧边框（右下角有蓝色小把手）可调宽度，自动换行<br>' +
+      '· 点选节点改样式（颜色 / 实色·浅色·描边 / 加粗字号 / 左中右对齐）、加 / 删分支<br>' +
+      '· 双击节点编辑：<code>Enter</code> 换行，<code>Ctrl/⌘ + Enter</code> 保存，<code>Esc</code> 取消（节点内换行在大纲里显示为 <code>↵</code>）<br>' +
+      '· 拖动节点右侧边框（右下角有蓝色小把手）可调宽度；宽度不够时自动换行<br>' +
       '· 拖动节点：放到节点的前 / 后边缘插入同级，放到中间成为子分支<br>' +
       '· <code>Ctrl/⌘ + F</code> 查找节点，Enter 跳下一个；手机在「更多」菜单<br>' +
       '· 多个顶级标题时，顶栏标题自动作为中心主题';
@@ -4207,11 +4313,24 @@ function bindEvents(){
 
   /* 节点编辑输入框 */
   nodeEditor = $('#nodeEditor');
+  editHint = $('#editHint');
   nodeEditor.addEventListener('keydown', function(e){
     e.stopPropagation();
     if(e.isComposing || e.keyCode === 229) return;
-    if(e.key === 'Enter'){ e.preventDefault(); commitNodeEditor(); }
-    else if(e.key === 'Escape'){ e.preventDefault(); closeNodeEditor(); }
+    if(e.key === 'Enter'){
+      if(e.ctrlKey || e.metaKey){ e.preventDefault(); commitNodeEditor(); return; }
+      // 普通 Enter / Shift+Enter 在节点内换行
+      setTimeout(function(){
+        if(editing){ fitNodeEditorHeight(); positionEditHint(); }
+      }, 0);
+      return;
+    }
+    if(e.key === 'Escape'){ e.preventDefault(); closeNodeEditor(); }
+  });
+  nodeEditor.addEventListener('input', function(){
+    if(!editing) return;
+    fitNodeEditorHeight();
+    positionEditHint();
   });
   nodeEditor.addEventListener('blur', function(){
     if(editing){
