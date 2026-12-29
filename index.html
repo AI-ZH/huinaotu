@@ -268,6 +268,8 @@ body.presenting .stage-tools{display:none}
 .stage.demo #vp .edge.lit{opacity:.78}
 .stage.demo #vp .node.active .nbg{stroke:var(--accent); stroke-width:3px; filter:drop-shadow(0 0 14px rgba(110,110,245,.7))}
 [data-theme="dark"] .stage.demo #vp .node.active .nbg{filter:drop-shadow(0 0 16px rgba(150,150,255,.8))}
+.stage.demo.keep-visited #vp .node.visited:not(.active):not(.ancestor),
+.stage.demo.keep-visited #vp .node.visited-anc:not(.active):not(.ancestor){opacity:1}
 .stage.demo #vp .node .badge{display:none}
 
 .demo-crumb{
@@ -316,6 +318,15 @@ body.presenting .stage-tools{display:none}
 .hud-time.over{color:var(--danger)}
 .hud-exit{border:none; background:transparent; color:var(--text-2); font-size:13px; font-weight:500; padding:8px 12px; border-radius:10px; cursor:pointer; white-space:nowrap; flex:none}
 .hud-exit:hover{background:var(--accent-soft); color:var(--text)}
+.hud-toggle{
+  display:inline-flex; align-items:center; gap:5px; border:none; background:transparent;
+  color:var(--text-2); font-family:inherit; font-size:12.5px; font-weight:600;
+  padding:8px 9px; border-radius:10px; cursor:pointer; white-space:nowrap; flex:none;
+}
+.hud-toggle:hover{background:var(--accent-soft); color:var(--text)}
+.hud-toggle .dot{width:7px; height:7px; border-radius:50%; background:transparent; box-shadow:inset 0 0 0 1.5px var(--text-3); flex:none}
+.hud-toggle.active{background:var(--accent-soft); color:var(--accent)}
+.hud-toggle.active .dot{background:var(--accent); box-shadow:0 0 0 3px rgba(99,102,241,.16)}
 
 body.timeup .timer-chip, body.timeup .hud-time{color:#fff !important; background:var(--danger) !important; animation:shake .4s ease 2}
 @keyframes shake{25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
@@ -500,6 +511,10 @@ body.timeup .timer-chip, body.timeup .hud-time{color:#fff !important; background
   box-shadow:inset 0 0 0 1px rgba(0,0,0,.05); background:#4f46e5; border-color:#4f46e5;
 }
 .sp-btn.active .pv{box-shadow:0 0 0 1.5px rgba(255,255,255,.78)}
+.sp-width-group{gap:5px}
+.w-range{flex:1; min-width:0; height:22px; margin:0; accent-color:var(--accent); cursor:pointer}
+.w-val{font-size:11px; color:var(--text-3); font-variant-numeric:tabular-nums; min-width:34px; text-align:right; flex:none}
+.sp-btn.sp-width-auto{height:26px; min-width:0; padding:0 7px; font-size:11.5px; flex:none}
 
 /* 拖拽移动节点 */
 #vp .node.drag-source{opacity:.4}
@@ -619,8 +634,9 @@ body.drop-active .drop-mask{display:flex}
   .search-pop input{font-size:16px; height:34px}
   .demo-hint{display:none !important}
   .demo-crumb{top:10px; left:10px; right:10px; max-width:none; font-size:12px; padding:8px 12px}
-  .demo-bar{bottom:14px; gap:2px; padding:6px 8px}
+  .demo-bar{bottom:14px; gap:2px; padding:6px 7px}
   .demo-progress{min-width:46px; font-size:12.5px}
+  .hud-toggle{padding:8px 6px; font-size:12px; gap:4px}
   .hud-time{min-width:60px; padding:8px 6px; font-size:12.5px}
   .hud-exit{padding:8px 8px; font-size:12.5px}
   .hud-btn{width:34px; height:34px}
@@ -784,7 +800,7 @@ body.drop-active .drop-mask{display:flex}
 
     <!-- 演示模式浮层 -->
     <div class="demo-crumb" id="demoCrumb"></div>
-    <div class="demo-hint">方向键 / 空格 切换 · 点击节点跳转 · Esc 退出</div>
+    <div class="demo-hint">方向键 / 空格 切换 · 点击节点跳转 · V 常亮 · Esc 退出</div>
     <div class="demo-bar" id="demoBar">
       <button type="button" class="hud-btn" id="demoPrev" title="上一步 (←)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 5-7 7 7 7"/></svg>
@@ -796,6 +812,7 @@ body.drop-active .drop-mask{display:flex}
       <span class="hud-sep"></span>
       <button type="button" class="hud-time" id="demoTimer" title="开始 / 暂停计时">00:00</button>
       <span class="hud-sep"></span>
+      <button type="button" class="hud-toggle" id="demoKeep" title="已讲节点保持常亮（快捷键 V）" aria-pressed="false"><i class="dot"></i>已讲常亮</button>
       <button type="button" class="hud-exit" id="demoExit">退出</button>
     </div>
   </section>
@@ -1087,6 +1104,7 @@ function customColorOf(n){
 /* 节点文字样式：加粗 / 字号（sz: s | m | l）/ 外观（v: solid 实色 | soft 浅色 | outline 描边） */
 const TEXT_SIZE_FACTOR = { s: 0.86, m: 1, l: 1.2 };
 const NODE_VARIANTS = ['solid', 'soft', 'outline'];
+const NODE_WIDTH_MIN = 64, NODE_WIDTH_MAX = 760;
 function sanitizeStyles(obj){
   const out = {};
   if(!obj || typeof obj !== 'object' || Array.isArray(obj)) return out;
@@ -1097,7 +1115,8 @@ function sanitizeStyles(obj){
     if(v.b) o.b = 1;
     if(v.sz === 's' || v.sz === 'l') o.sz = v.sz;
     if(v.v === 'solid' || v.v === 'soft' || v.v === 'outline') o.v = v.v;
-    if(o.b || o.sz || o.v) out[k] = o;
+    if(typeof v.w === 'number' && isFinite(v.w)) o.w = Math.round(clamp(v.w, NODE_WIDTH_MIN, NODE_WIDTH_MAX));
+    if(o.b || o.sz || o.v || o.w) out[k] = o;
   });
   return out;
 }
@@ -1109,7 +1128,8 @@ function nodeStyleOf(n){
   return {
     bold: !!(o && o.b) && !!n && n.depth > 0,
     sz: (o && (o.sz === 's' || o.sz === 'l')) ? o.sz : 'm',
-    v: (o && NODE_VARIANTS.indexOf(o.v) >= 0) ? o.v : null
+    v: (o && NODE_VARIANTS.indexOf(o.v) >= 0) ? o.v : null,
+    w: (o && typeof o.w === 'number' && isFinite(o.w)) ? o.w : null
   };
 }
 function nodeVariantOf(n){
@@ -1139,7 +1159,7 @@ const state = {
   docs: [], docId: null, title: '', outline: '', layout: 'right',
   collapsed: new Set(), colors: {}, styles: {}, theme: 'light', selected: null, mview: 'outline',
   titleLine: -1, titlePrefix: '',
-  ui: { editorW: null, editorCollapsed: false }
+  ui: { editorW: null, editorCollapsed: false, demoKeepVisited: false }
 };
 let currentTree = null, sceneRef = null;
 let view = { k: 1, tx: 0, ty: 0 };
@@ -1149,7 +1169,7 @@ let editing = null;
 
 /* DOM 引用 */
 let stage, canvas, vp, editor, titleInput, saveState, statsText, zoomVal, zoomOut, zoomIn;
-let nodeEditor, demoCrumb, demoProgress, demoPrev, demoNext, demoTimer, demoExit;
+let nodeEditor, demoCrumb, demoProgress, demoPrev, demoNext, demoTimer, demoKeep, demoExit;
 let timerChip, timerChipText;
 let activePop = null;
 let nodeEditorBlurTimer = null;
@@ -1275,11 +1295,13 @@ function buildScene(tree, layout){
     n.depth = depth; n.branch = branch; n.parent = parent;
     n.collapsed = n.children.length > 0 && state.collapsed.has(n.id);
     const st = effectiveStyleFor(n);
+    const styW = nodeStyleOf(n).w;
     const font = st.weight + ' ' + st.size + 'px ' + FONT;
-    const lines = wrapText(n.text || ' ', font, st.maxW);
+    const wrapW = styW ? Math.max(24, styW - st.padX * 2) : st.maxW;
+    const lines = wrapText(n.text || ' ', font, wrapW);
     let mw = 0;
     for(const l of lines) mw = Math.max(mw, textWidth(l, font));
-    n.w = Math.max(st.minW, Math.ceil(mw) + st.padX * 2);
+    n.w = styW ? styW : Math.max(st.minW, Math.ceil(mw) + st.padX * 2);
     n.lh = Math.round(st.size * 1.5);
     n.h = lines.length * n.lh + st.padY * 2;
     n.lines = lines; n.st = st;
@@ -1595,6 +1617,7 @@ function loadStore(){
   if(store && store.ui && typeof store.ui === 'object'){
     state.ui.editorW = (typeof store.ui.editorW === 'number' && isFinite(store.ui.editorW)) ? store.ui.editorW : null;
     state.ui.editorCollapsed = !!store.ui.editorCollapsed;
+    state.ui.demoKeepVisited = !!store.ui.demoKeepVisited;
   }
   if(!state.docs.length){
     const tpl = TEMPLATES[0];
@@ -2409,8 +2432,9 @@ function updateNodeStyle(id, mutator, record){
   if(cur.b && n.depth > 0) clean.b = 1;
   if(cur.sz === 's' || cur.sz === 'l') clean.sz = cur.sz;
   if(NODE_VARIANTS.indexOf(cur.v) >= 0 && cur.v !== defaultVariantFor(n)) clean.v = cur.v;
+  if(typeof cur.w === 'number' && isFinite(cur.w)) clean.w = Math.round(clamp(cur.w, NODE_WIDTH_MIN, NODE_WIDTH_MAX));
   let changed = false;
-  if(clean.b || clean.sz || clean.v){
+  if(clean.b || clean.sz || clean.v || clean.w){
     if(JSON.stringify(clean) !== JSON.stringify(state.styles[id] || {})){ state.styles[id] = clean; changed = true; }
   } else if(state.styles[id]){
     delete state.styles[id]; changed = true;
@@ -2436,6 +2460,18 @@ function setNodeTextSize(id, sz){
 function setNodeVariant(id, v){
   if(NODE_VARIANTS.indexOf(v) < 0) return;
   updateNodeStyle(id, function(o, n){ if(v === defaultVariantFor(n)) delete o.v; else o.v = v; }, true);
+}
+function setNodeWidth(id, w, opts){
+  opts = opts || {};
+  const n = sceneRef ? sceneRef.byId.get(id) : null;
+  if(!n) return;
+  w = Math.round(clamp(w, NODE_WIDTH_MIN, NODE_WIDTH_MAX));
+  if((state.styles[id] && state.styles[id].w === w)) return;
+  viewUserMoved = true;   // 连续拖动滑块时保持当前视口，避免画布跟着抖动
+  updateNodeStyle(id, function(o){ o.w = w; }, !!opts.record);
+}
+function resetNodeWidth(id, record){
+  updateNodeStyle(id, function(o){ delete o.w; }, !!record);
 }
 function resetNodeAppearance(id, record){
   const n = sceneRef ? sceneRef.byId.get(id) : null;
@@ -2492,6 +2528,13 @@ function syncStylePop(){
     pvOutline.style.background = mixHex(pvCol, T.canvas, T.dark ? 0.94 : 0.965);
     pvOutline.style.borderColor = pvCol;
   }
+  const wRange = pop.querySelector('#cpWidthRange');
+  const wVal = pop.querySelector('#cpWidthVal');
+  const wAuto = pop.querySelector('.cp-width-auto');
+  const curW = sty.w;
+  if(wRange) wRange.value = curW || Math.round(n.w);
+  if(wVal) wVal.textContent = curW ? curW + 'px' : '自动';
+  if(wAuto) wAuto.disabled = !curW;
 }
 function openStylePop(anchor){
   if(activePop && activePop.anchor === anchor){ closePopover(); return; }
@@ -2524,6 +2567,11 @@ function openStylePop(anchor){
       '<button type="button" class="sp-btn" data-sz="s" title="小字号">小</button>' +
       '<button type="button" class="sp-btn" data-sz="m" title="标准字号">标准</button>' +
       '<button type="button" class="sp-btn" data-sz="l" title="大字号">大</button>' +
+    '</div></div>' +
+    '<div class="sp-row" style="margin-top:7px"><span class="sp-lbl">宽度</span><div class="sp-group sp-width-group">' +
+      '<input type="range" class="w-range" id="cpWidthRange" min="' + NODE_WIDTH_MIN + '" max="' + NODE_WIDTH_MAX + '" step="2" aria-label="调整框的宽度">' +
+      '<span class="w-val" id="cpWidthVal">自动</span>' +
+      '<button type="button" class="sp-btn sp-width-auto cp-width-auto" title="恢复自动宽度（随文字自适应）">重置</button>' +
     '</div></div>';
   el.addEventListener('click', function(e){
     const sw = e.target.closest('.cp-sw');
@@ -2556,6 +2604,18 @@ function openStylePop(anchor){
   colorInput.addEventListener('change', function(){
     setNodeColor(state.selected, colorInput.value, { record: true });
     syncStylePop();
+  });
+  const wRange = el.querySelector('#cpWidthRange');
+  wRange.addEventListener('input', function(){
+    setNodeWidth(state.selected, Number(wRange.value), { record: false });
+  });
+  wRange.addEventListener('change', function(){
+    if(appearanceDirty()) recordUndo(true);
+    syncStylePop();
+  });
+  const wAuto = el.querySelector('.cp-width-auto');
+  wAuto.addEventListener('click', function(){
+    resetNodeWidth(state.selected, true);
   });
   openPopover(anchor, el);
   syncStylePop();
@@ -2780,13 +2840,15 @@ function enterDemo(){
 
   document.body.classList.add('presenting');
   stage.classList.add('demo');
+  stage.classList.toggle('keep-visited', !!state.ui.demoKeepVisited);
   state.collapsed.clear();
   viewUserMoved = false;
   renderNow();
 
   const order = [];
   (function walk(n){ order.push(n.id); n.children.forEach(walk); })(currentTree.root);
-  demo = { order: order, idx: 0, savedCollapsed: savedCollapsed, savedView: savedView, wasMoved: wasMoved, wentFullscreen: false };
+  demo = { order: order, idx: 0, savedCollapsed: savedCollapsed, savedView: savedView, wasMoved: wasMoved, wentFullscreen: false, visited: new Set() };
+  syncDemoKeepBtn();
 
   const fs = document.documentElement.requestFullscreen;
   if(fs && !document.fullscreenElement){
@@ -2807,6 +2869,7 @@ function exitDemo(callExitFs){
   demo = null;
   document.body.classList.remove('presenting');
   stage.classList.remove('demo');
+  stage.classList.remove('keep-visited');
   state.collapsed = d.savedCollapsed;
   view = { k: d.savedView.k, tx: d.savedView.tx, ty: d.savedView.ty };
   renderNow();
@@ -2850,15 +2913,26 @@ function setDemoActive(idx, animate){
   const anc = new Set();
   let p = n.parent;
   while(p){ anc.add(p.id); p = p.parent; }
+  if(!demo.visited) demo.visited = new Set();
+  demo.visited.add(id);
+  const keepVisited = !!state.ui.demoKeepVisited;
+  const pastAnc = new Set();
+  demo.visited.forEach(function(vid){
+    let vn = currentTree.map.get(vid);
+    let vp = vn ? vn.parent : null;
+    while(vp){ pastAnc.add(vp.id); vp = vp.parent; }
+  });
 
   $$('#vp .node').forEach(function(el){
     const eid = el.dataset.id;
     el.classList.toggle('active', eid === id);
     el.classList.toggle('ancestor', anc.has(eid));
+    el.classList.toggle('visited', demo.visited.has(eid));
+    el.classList.toggle('visited-anc', pastAnc.has(eid));
   });
   $$('#vp .edge').forEach(function(el){
     const to = el.dataset.to;
-    el.classList.toggle('lit', to === id || anc.has(to));
+    el.classList.toggle('lit', to === id || anc.has(to) || (keepVisited && (demo.visited.has(to) || pastAnc.has(to))));
   });
 
   const chain = [];
@@ -2875,6 +2949,22 @@ function jumpDemoTo(id){
   const i = demo.order.indexOf(id);
   if(i >= 0) setDemoActive(i, true);
 }
+function syncDemoKeepBtn(){
+  if(!demoKeep) return;
+  const on = !!state.ui.demoKeepVisited;
+  demoKeep.classList.toggle('active', on);
+  demoKeep.setAttribute('aria-pressed', on ? 'true' : 'false');
+  demoKeep.title = on ? '已讲节点保持常亮：开（快捷键 V）' : '已讲节点保持常亮：关（快捷键 V）';
+}
+function toggleDemoKeep(){
+  state.ui.demoKeepVisited = !state.ui.demoKeepVisited;
+  const on = !!state.ui.demoKeepVisited;
+  stage.classList.toggle('keep-visited', on);
+  syncDemoKeepBtn();
+  if(demo) setDemoActive(demo.idx, false);
+  saveSoon();
+  toast(on ? '已讲节点保持常亮' : '仅当前节点高亮');
+}
 function handleDemoKey(e){
   if(!demo || editing) return;
   const activeTag = document.activeElement && document.activeElement.tagName;
@@ -2888,6 +2978,8 @@ function handleDemoKey(e){
       e.preventDefault(); setDemoActive(0); break;
     case 'End':
       e.preventDefault(); setDemoActive(demo.order.length - 1); break;
+    case 'v': case 'V':
+      e.preventDefault(); toggleDemoKeep(); break;
     case 'Escape':
       e.preventDefault(); exitDemo(); break;
   }
@@ -3960,7 +4052,7 @@ function bindEvents(){
       '· <code>- 要点</code> 列表符号会自动识别<br>' +
       '· <code># 标题</code> 也可表示层级<br>' +
       '· 末行空条目 <code>- </code> 回车退回上一级<br>' +
-      '· 点选节点改样式（颜色 / 实色·浅色·描边 / 加粗字号）、加 / 删分支，双击直接编辑<br>' +
+      '· 点选节点改样式（颜色 / 实色·浅色·描边 / 加粗字号 / 宽度滑块）、加 / 删分支，双击直接编辑<br>' +
       '· 拖动节点：放到节点的前 / 后边缘插入同级，放到中间成为子分支<br>' +
       '· <code>Ctrl/⌘ + F</code> 查找节点，Enter 跳下一个；手机在「更多」菜单<br>' +
       '· 多个顶级标题时，顶栏标题自动作为中心主题';
@@ -4051,9 +4143,10 @@ function bindEvents(){
   /* 演示 HUD */
   demoCrumb = $('#demoCrumb'); demoProgress = $('#demoProgress');
   demoPrev = $('#demoPrev'); demoNext = $('#demoNext');
-  demoTimer = $('#demoTimer'); demoExit = $('#demoExit');
+  demoTimer = $('#demoTimer'); demoExit = $('#demoExit'); demoKeep = $('#demoKeep');
   demoPrev.addEventListener('click', function(e){ e.currentTarget.blur(); if(demo) setDemoActive(demo.idx - 1); });
   demoNext.addEventListener('click', function(e){ e.currentTarget.blur(); if(demo) setDemoActive(demo.idx + 1); });
+  if(demoKeep) demoKeep.addEventListener('click', function(e){ e.currentTarget.blur(); toggleDemoKeep(); });
   demoExit.addEventListener('click', function(e){ e.currentTarget.blur(); exitDemo(); });
   demoTimer.addEventListener('click', function(e){ e.currentTarget.blur(); timerToggle(); toast(timer.running ? '计时开始' : '计时暂停'); });
 
