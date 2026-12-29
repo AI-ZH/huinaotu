@@ -511,12 +511,18 @@ body.timeup .timer-chip, body.timeup .hud-time{color:#fff !important; background
   box-shadow:inset 0 0 0 1px rgba(0,0,0,.05); background:#4f46e5; border-color:#4f46e5;
 }
 .sp-btn.active .pv{box-shadow:0 0 0 1.5px rgba(255,255,255,.78)}
-.sp-width-group{gap:5px}
-.w-range{flex:1; min-width:0; height:22px; margin:0; accent-color:var(--accent); cursor:pointer}
-.w-val{font-size:11px; color:var(--text-3); font-variant-numeric:tabular-nums; min-width:34px; text-align:right; flex:none}
-.sp-btn.sp-width-auto{height:26px; min-width:0; padding:0 7px; font-size:11.5px; flex:none}
 
 /* 拖拽移动节点 */
+#vp .resize-hint{pointer-events:none}
+#vp .resize-hint .rh-pill{fill:var(--accent); stroke:var(--panel); stroke-width:1.5}
+body.edge-resize-hover #canvas,
+body.edge-resize-hover #vp .node,
+body.edge-resize-hover #vp .node *{cursor:ew-resize !important}
+body.edge-resizing #canvas,
+body.edge-resizing #vp .node,
+body.edge-resizing #vp .node *{cursor:ew-resize !important}
+body.edge-resizing{user-select:none; -webkit-user-select:none}
+body.edge-resizing .node-bar{display:none !important}
 #vp .node.drag-source{opacity:.4}
 #vp .node.drop-target .nbg{stroke:var(--accent) !important; stroke-width:3px !important; stroke-dasharray:6 4}
 body.node-dragging .node-bar{opacity:0; pointer-events:none}
@@ -796,7 +802,7 @@ body.drop-active .drop-mask{display:flex}
       </button>
     </div>
 
-    <div class="stage-hint">点选节点改样式 / 加删分支 · 拖动节点调整位置 · 双击编辑 · 点击圆点折叠</div>
+    <div class="stage-hint">点选节点改样式 / 加删分支 · 拖右侧边框调宽度 · 拖动节点调整位置 · 双击编辑 · 点击圆点折叠</div>
 
     <!-- 演示模式浮层 -->
     <div class="demo-crumb" id="demoCrumb"></div>
@@ -1487,6 +1493,7 @@ function applyView(animate){
 }
 function updateZoomLabel(){
   if(zoomVal) zoomVal.textContent = Math.round(view.k * 100) + '%';
+  syncResizeHint();
 }
 function fitView(animate, padOverride){
   const W = stage.clientWidth, H = stage.clientHeight;
@@ -2353,6 +2360,7 @@ function endNodeDrag(e, doMove){
 function updateNodeBar(){
   const bar = $('#nodeBar');
   if(!bar) return;
+  syncResizeHint();
   clearPendingDel();
   const btnSib = bar.querySelector('[data-act="sibling"]');
   const btnDel = bar.querySelector('[data-act="delete"]');
@@ -2467,12 +2475,10 @@ function setNodeWidth(id, w, opts){
   if(!n) return;
   w = Math.round(clamp(w, NODE_WIDTH_MIN, NODE_WIDTH_MAX));
   if((state.styles[id] && state.styles[id].w === w)) return;
-  viewUserMoved = true;   // 连续拖动滑块时保持当前视口，避免画布跟着抖动
+  viewUserMoved = true;   // 连续调宽时保持当前视口，避免画布跟着抖动
   updateNodeStyle(id, function(o){ o.w = w; }, !!opts.record);
 }
-function resetNodeWidth(id, record){
-  updateNodeStyle(id, function(o){ delete o.w; }, !!record);
-}
+
 function resetNodeAppearance(id, record){
   const n = sceneRef ? sceneRef.byId.get(id) : null;
   if(!n) return;
@@ -2528,13 +2534,6 @@ function syncStylePop(){
     pvOutline.style.background = mixHex(pvCol, T.canvas, T.dark ? 0.94 : 0.965);
     pvOutline.style.borderColor = pvCol;
   }
-  const wRange = pop.querySelector('#cpWidthRange');
-  const wVal = pop.querySelector('#cpWidthVal');
-  const wAuto = pop.querySelector('.cp-width-auto');
-  const curW = sty.w;
-  if(wRange) wRange.value = curW || Math.round(n.w);
-  if(wVal) wVal.textContent = curW ? curW + 'px' : '自动';
-  if(wAuto) wAuto.disabled = !curW;
 }
 function openStylePop(anchor){
   if(activePop && activePop.anchor === anchor){ closePopover(); return; }
@@ -2567,11 +2566,6 @@ function openStylePop(anchor){
       '<button type="button" class="sp-btn" data-sz="s" title="小字号">小</button>' +
       '<button type="button" class="sp-btn" data-sz="m" title="标准字号">标准</button>' +
       '<button type="button" class="sp-btn" data-sz="l" title="大字号">大</button>' +
-    '</div></div>' +
-    '<div class="sp-row" style="margin-top:7px"><span class="sp-lbl">宽度</span><div class="sp-group sp-width-group">' +
-      '<input type="range" class="w-range" id="cpWidthRange" min="' + NODE_WIDTH_MIN + '" max="' + NODE_WIDTH_MAX + '" step="2" aria-label="调整框的宽度">' +
-      '<span class="w-val" id="cpWidthVal">自动</span>' +
-      '<button type="button" class="sp-btn sp-width-auto cp-width-auto" title="恢复自动宽度（随文字自适应）">重置</button>' +
     '</div></div>';
   el.addEventListener('click', function(e){
     const sw = e.target.closest('.cp-sw');
@@ -2604,18 +2598,6 @@ function openStylePop(anchor){
   colorInput.addEventListener('change', function(){
     setNodeColor(state.selected, colorInput.value, { record: true });
     syncStylePop();
-  });
-  const wRange = el.querySelector('#cpWidthRange');
-  wRange.addEventListener('input', function(){
-    setNodeWidth(state.selected, Number(wRange.value), { record: false });
-  });
-  wRange.addEventListener('change', function(){
-    if(appearanceDirty()) recordUndo(true);
-    syncStylePop();
-  });
-  const wAuto = el.querySelector('.cp-width-auto');
-  wAuto.addEventListener('click', function(){
-    resetNodeWidth(state.selected, true);
   });
   openPopover(anchor, el);
   syncStylePop();
@@ -2710,6 +2692,65 @@ function commitNodeEditor(){
 }
 
 /* ============================================================
+   节点宽度：拖动边框右缘调节
+   ============================================================ */
+function findResizeEdgeAt(clientX, clientY, pointerType){
+  if(!sceneRef || !vp || !stage || demo || editing || document.body.classList.contains('presenting')) return null;
+  const rect = stage.getBoundingClientRect();
+  const wx = (clientX - rect.left - view.tx) / view.k;
+  const wy = (clientY - rect.top - view.ty) / view.k;
+  const basePx = pointerType === 'touch' ? 16 : 9;
+  let best = null, bestD = Infinity;
+  for(const n of sceneRef.nodes){
+    const screenW = n.w * view.k;
+    // 容差随节点屏幕宽度收缩，避免小节点整块都变成拖边框区域
+    const tolPx = Math.min(basePx, Math.max(6, screenW * 0.3));
+    const tol = tolPx / view.k;
+    if(wy < n.y - tol || wy > n.y + n.h + tol) continue;
+    const d = Math.abs(wx - (n.x + n.w));
+    if(d <= tol && d < bestD){ best = n; bestD = d; }
+  }
+  return best;
+}
+function syncResizeHint(){
+  if(!vp) return;
+  let hint = vp.querySelector('.resize-hint');
+  const n = (!demo && state.selected && sceneRef) ? sceneRef.byId.get(state.selected) : null;
+  const hide = !n || editing || document.body.classList.contains('presenting');
+  if(hide){
+    if(hint) hint.style.display = 'none';
+    return;
+  }
+  if(!hint){
+    hint = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    hint.setAttribute('class', 'resize-hint');
+    const pill = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    pill.setAttribute('class', 'rh-pill');
+    hint.appendChild(pill);
+    vp.appendChild(hint);
+  }
+  hint.style.display = '';
+  const pill = hint.querySelector('.rh-pill');
+  const k = view.k || 1;
+  const w = 5 / k;
+  const h = Math.max(10 / k, Math.min(n.h - 4 / k, 20 / k));
+  pill.setAttribute('x', f1(n.x + n.w - w / 2));
+  pill.setAttribute('y', f1(n.y + n.h - h / 2 - 2 / k));
+  pill.setAttribute('width', f1(w));
+  pill.setAttribute('height', f1(h));
+  pill.setAttribute('rx', f1(w / 2));
+  pill.setAttribute('stroke-width', f1(1.4 / k));
+}
+function updateEdgeHover(e){
+  if(demo || editing || dragState || nodeDrag || pointers.size || document.body.classList.contains('presenting')){
+    document.body.classList.remove('edge-resize-hover');
+    return;
+  }
+  const hit = findResizeEdgeAt(e.clientX, e.clientY, e.pointerType || 'mouse');
+  document.body.classList.toggle('edge-resize-hover', !!hit);
+}
+
+/* ============================================================
    指针交互：平移 / 缩放 / 点击 / 双击
    ============================================================ */
 const pointers = new Map();
@@ -2721,14 +2762,26 @@ function onCanvasPointerDown(e){
   try{ canvas.setPointerCapture(e.pointerId); }catch(err){}
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if(pointers.size === 1){
-    const nodeEl = e.target && e.target.closest ? e.target.closest('.node') : null;
     const badgeEl = e.target && e.target.closest ? e.target.closest('.badge') : null;
+    const resizeNode = badgeEl ? null : findResizeEdgeAt(e.clientX, e.clientY, e.pointerType || 'mouse');
+    const nodeEl = resizeNode ? null : (e.target && e.target.closest ? e.target.closest('.node') : null);
     const canDragNode = !!(nodeEl && !badgeEl && !nodeEl.classList.contains('depth-0') && !demo && !editing &&
       !document.body.classList.contains('presenting'));
     dragState = { sx: e.clientX, sy: e.clientY, tx: view.tx, ty: view.ty, moved: false,
                   nodeEl: nodeEl, badgeEl: badgeEl, pointerId: e.pointerId,
+                  resizeId: resizeNode ? resizeNode.id : null,
+                  resizeW0: resizeNode ? resizeNode.w : 0,
                   nodeId: canDragNode ? nodeEl.dataset.id : null,
                   threshold: e.pointerType === 'touch' ? 8 : 5 };
+    if(resizeNode){
+      document.body.classList.remove('edge-resize-hover');
+      document.body.classList.add('edge-resizing');
+      if(state.selected !== resizeNode.id){
+        state.selected = resizeNode.id;
+        applySelection();
+      }
+      closePopover();
+    }
     pinchState = null;
   } else if(pointers.size === 2){
     if(nodeDrag) endNodeDrag(null, false);
@@ -2743,7 +2796,10 @@ function onCanvasPointerDown(e){
   }
 }
 function onCanvasPointerMove(e){
-  if(!pointers.has(e.pointerId)) return;
+  if(!pointers.has(e.pointerId)){
+    if(e.pointerType === 'mouse') updateEdgeHover(e);
+    return;
+  }
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if(pinchState && pointers.size >= 2){
     const pts = Array.from(pointers.values());
@@ -2765,6 +2821,13 @@ function onCanvasPointerMove(e){
   if(dragState && e.pointerId === dragState.pointerId){
     const dx = e.clientX - dragState.sx, dy = e.clientY - dragState.sy;
     if(!dragState.moved && Math.hypot(dx, dy) > (dragState.threshold || 5)) dragState.moved = true;
+    if(dragState.resizeId){
+      if(dragState.moved){
+        const nw = dragState.resizeW0 + dx / view.k;
+        setNodeWidth(dragState.resizeId, nw, { record: false });
+      }
+      return;
+    }
     if(dragState.moved){
       if(dragState.nodeId && !nodeDrag) beginNodeDrag(e);
       if(nodeDrag && nodeDrag.pointerId === e.pointerId){
@@ -2797,6 +2860,19 @@ function onCanvasPointerEnd(e){
     const ds = dragState;
     dragState = null;
     document.body.classList.remove('canvas-panning');
+    if(ds.resizeId){
+      document.body.classList.remove('edge-resizing');
+      let nw = 0;
+      if(ds.moved){
+        const latest = sceneRef && sceneRef.byId.get(ds.resizeId);
+        nw = latest ? Math.round(latest.w) : 0;
+        const recorded = appearanceDirty();
+        if(recorded) recordUndo(true);
+        saveSoon();
+        if(nw && recorded) toast('已调整宽度 · ' + nw + 'px', { label: '撤销', fn: undo });
+      }
+      return;
+    }
     if(e.type === 'pointerup' && !ds.moved) handleCanvasTap(ds, e);
   } else if(pointers.size === 0){
     document.body.classList.remove('canvas-panning');
@@ -4052,7 +4128,8 @@ function bindEvents(){
       '· <code>- 要点</code> 列表符号会自动识别<br>' +
       '· <code># 标题</code> 也可表示层级<br>' +
       '· 末行空条目 <code>- </code> 回车退回上一级<br>' +
-      '· 点选节点改样式（颜色 / 实色·浅色·描边 / 加粗字号 / 宽度滑块）、加 / 删分支，双击直接编辑<br>' +
+      '· 点选节点改样式（颜色 / 实色·浅色·描边 / 加粗字号）、加 / 删分支，双击直接编辑<br>' +
+      '· 拖动节点右侧边框（右下角有蓝色小把手）可调宽度，自动换行<br>' +
       '· 拖动节点：放到节点的前 / 后边缘插入同级，放到中间成为子分支<br>' +
       '· <code>Ctrl/⌘ + F</code> 查找节点，Enter 跳下一个；手机在「更多」菜单<br>' +
       '· 多个顶级标题时，顶栏标题自动作为中心主题';
@@ -4081,6 +4158,9 @@ function bindEvents(){
   canvas.addEventListener('pointermove', onCanvasPointerMove);
   canvas.addEventListener('pointerup', onCanvasPointerEnd);
   canvas.addEventListener('pointercancel', onCanvasPointerEnd);
+  canvas.addEventListener('pointerleave', function(){
+    if(!dragState && !pointers.size) document.body.classList.remove('edge-resize-hover');
+  });
   canvas.addEventListener('contextmenu', function(e){ e.preventDefault(); });
 
   /* 节点浮动操作条：加子分支 / 加同级 / 改名 / 删除 */
@@ -4307,8 +4387,8 @@ function init(){
       try{ localStorage.setItem(KEY + '.hint', '1'); }catch(e){}
       if(currentTree && currentTree.count > 2){
         toast(window.innerWidth <= 820
-          ? '点选节点改样式 · 拖动节点调位置 · 双击直接编辑'
-          : '点选节点改样式 · 拖动节点调位置 · Ctrl+F 查找 · 按 P 演示');
+          ? '点选节点改样式 · 拖右边框调宽度 · 拖动节点调位置'
+          : '点选节点改样式 · 拖右边框调宽度 · 拖动节点调位置 · 按 P 演示');
       }
     }
   }, 900);
